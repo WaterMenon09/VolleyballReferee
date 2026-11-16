@@ -28,6 +28,19 @@
       // frame and then init() shows it anyway — a synchronous script cannot do better
       // without parsing the JSON, and init() is the authority: it routes on
       // restoreSavedMatch()'s return value and then drops this attribute.
+      //
+      // Share links (v4.31): a #share= fragment carries a roster or rule preset. Strip it HERE,
+      // above the gtag tag, so no GA hit ever sees it in document.location; app.js picks the
+      // payload up from window.__vbShare. location.search (campaign params) is kept. The gate
+      // attribute is set because the import lands on #setup, so #home must not flash first.
+      try {
+        // No `var` here: a script-level var is a global and could collide with app.js.
+        if (location.hash.indexOf('#share=') === 0) {
+          window.__vbShare = location.hash.slice(7);
+          history.replaceState(null, '', location.pathname + location.search);
+          document.documentElement.setAttribute('data-entry', 'app');
+        }
+      } catch (e) {}
       try {
         if (localStorage.getItem('vb-match-state')) {
           document.documentElement.setAttribute('data-entry', 'app');
@@ -121,7 +134,7 @@
             {
               "@type": "Question",
               "name": "Where does my match data go?",
-              "acceptedAnswer": { "@type": "Answer", "text": "Nowhere. Matches, history, team colours and settings are stored in your own browser on your own device. There is no server to send them to, which also means clearing your browser data clears them." }
+              "acceptedAnswer": { "@type": "Answer", "text": "Nowhere, unless you choose to share it. Matches, history, saved teams, rule presets, team colours and settings are stored in your own browser on your own device. There is no server to send them to, which also means clearing your browser data clears them. A share link for a team or a rule preset carries that one item inside the link itself, so it goes only where you send the link." }
             },
             {
               "@type": "Question",
@@ -332,9 +345,11 @@
             </details>
             <details class="home-faq-item">
               <summary>Where does my match data go?</summary>
-              <p>Nowhere. Matches, history, team colours and settings are stored in your own
-                browser on your own device. There is no server to send them to, which also means
-                clearing your browser data clears them.</p>
+              <p>Nowhere, unless you choose to share it. Matches, history, saved teams, rule
+                presets, team colours and settings are stored in your own browser on your own
+                device. There is no server to send them to, which also means clearing your browser
+                data clears them. A share link for a team or a rule preset carries that one item
+                inside the link itself, so it goes only where you send the link.</p>
             </details>
             <details class="home-faq-item">
               <summary>Does this replace the official scoresheet?</summary>
@@ -429,7 +444,8 @@
             </div>
             <div class="team-setup-container">
                 <section class="team-card team1-setup">
-                    <header class="team-card-head"><span class="team-tag">Team 1</span></header>
+                    <header class="team-card-head"><span class="team-tag">Team 1</span><button type="button" id="savedTeamsToggle1" class="btn btn-secondary btn-sm saved-toggle hidden" aria-expanded="false" aria-controls="savedTeamsList1">Saved teams</button></header>
+                    <ul id="savedTeamsList1" class="saved-list hidden" data-side="1"></ul>
                     <div class="team-input">
                         <label for="team1Name">Team Name:</label>
                         <input type="text" id="team1Name" value="Team A">
@@ -462,7 +478,8 @@
                     </div>
                 </section>
                 <section class="team-card team2-setup">
-                    <header class="team-card-head"><span class="team-tag">Team 2</span></header>
+                    <header class="team-card-head"><span class="team-tag">Team 2</span><button type="button" id="savedTeamsToggle2" class="btn btn-secondary btn-sm saved-toggle hidden" aria-expanded="false" aria-controls="savedTeamsList2">Saved teams</button></header>
+                    <ul id="savedTeamsList2" class="saved-list hidden" data-side="2"></ul>
                     <div class="team-input">
                         <label for="team2Name">Team Name:</label>
                         <input type="text" id="team2Name" value="Team B">
@@ -495,16 +512,44 @@
                     </div>
                 </section>
             </div>
+            <p id="colorClashNote" class="setup-hint hidden">Both teams are using the same colour — change one so the scoreboard stays readable.</p>
             <div class="match-format">
                 <span class="eyebrow">Format</span>
                 <div class="segmented" role="radiogroup" aria-label="Match format">
                     <label><input type="radio" name="matchType" value="3" checked><span>Best of 3</span></label>
                     <label><input type="radio" name="matchType" value="5"><span>Best of 5</span></label>
                 </div>
+                <div id="rulePresets" class="rule-presets">
+                    <span class="eyebrow">Rules</span>
+                    <select id="presetSelect" class="preset-select hidden" aria-label="Rule preset"></select>
+                    <p id="rulesSummary" class="rules-summary"></p>
+                    <div class="preset-actions">
+                        <button type="button" id="presetSaveBtn" class="btn btn-secondary btn-sm">Save as preset</button>
+                        <button type="button" id="presetShareBtn" class="btn btn-secondary btn-sm hidden">Share</button>
+                        <button type="button" id="presetDeleteBtn" class="btn btn-secondary btn-sm hidden">Delete</button>
+                    </div>
+                    <div id="presetSaveRow" class="preset-save-row hidden">
+                        <input type="text" id="presetName" maxlength="30" placeholder="Preset name" aria-label="Preset name" autocomplete="off">
+                        <button type="button" id="presetSaveConfirm" class="btn btn-primary btn-sm">Save</button>
+                        <button type="button" id="presetSaveCancel" class="btn btn-secondary btn-sm">Cancel</button>
+                    </div>
+                    <p id="presetStatus" class="setup-hint hidden"></p>
+                </div>
             </div>
             <div id="setupError" class="setup-error hidden"></div>
             <div class="controls">
                 <button id="openSettingsFromSetup" class="btn btn-secondary">Match Settings</button>
+            </div>
+            <div class="share-import">
+                <button type="button" id="importToggle" class="link-btn" aria-expanded="false" aria-controls="importPanel">Import a shared link</button>
+                <div id="importPanel" class="import-panel hidden">
+                    <p class="setup-hint">Paste a SpikeSheet team or rules link. On iPhone, shared links open in Safari — paste the link here to bring it into the installed app.</p>
+                    <div class="import-row">
+                        <input type="text" id="importInput" aria-label="Shared link" placeholder="Paste link here" autocomplete="off" autocapitalize="off" spellcheck="false">
+                        <button type="button" id="importGo" class="btn btn-secondary btn-sm">Import</button>
+                    </div>
+                    <p id="importStatus" class="setup-hint hidden"></p>
+                </div>
             </div>
             <button id="startMatch" class="btn btn-primary btn-xl">Start Match</button>
         </div>
@@ -846,7 +891,9 @@
       </div>
     </div>
 
-    <footer class="credits">v4.30 | Created by Menon Pranto</footer>
+    <div id="appNotice" class="app-notice"><span id="appNoticeText"></span><button type="button" id="appNoticeUndo" class="app-notice-btn hidden">Undo</button><button type="button" id="appNoticeClose" class="app-notice-btn" aria-label="Dismiss">&times;</button></div>
+    <div id="appLive" class="sr-only" role="status" aria-live="polite"></div>
+    <footer class="credits">v4.31 | Created by Menon Pranto</footer>
 
     <script src="app.js"></script>
     <script>

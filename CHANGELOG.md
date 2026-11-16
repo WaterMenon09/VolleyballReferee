@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 
+## v4.31 — 2026-11-16
+
+Saved teams and rule presets, so setup takes a tap instead of retyping both rosters every match. Either can travel as a one-item share link.
+
+### Added
+
+- **Saved teams.** Every named team is saved when a match starts (name, jerseys, captain, libero, colour) and updated in place the next time it starts with changes. Each team card has a "Saved teams" list: tap a team to fill the card, then edit it before starting. Default "Team A"/"Team B" cards with no roster are not saved. Up to 30 teams, least recently used dropped first.
+- **Rule presets.** "Save as preset" on the setup screen stores the current match rules (points per set and deciding set, timeouts and their length, set break, substitutions, technical timeouts) plus Best of 3/5 under a name; picking a preset applies it. Editing any rule shows "Custom rules". Up to 12 presets.
+- **Share links.** Any saved team or preset can be shared as a link (system share sheet, or copied to the clipboard). Opening the link saves it on the receiving device; a match in progress is not touched.
+- **Paste import.** "Import a shared link" on the setup screen accepts a pasted link — needed on iPhone, where a tapped link opens in Safari, whose storage is separate from the installed home-screen app.
+- Delete and overwrite actions show a 10-second Undo.
+
+### Changed
+
+- The format choice (Best of 3/5) is remembered between visits.
+- A shared-link landing opens the setup screen instead of the homepage.
+- The homepage FAQ answer "Where does my match data go?" (and its structured data) now covers saved teams and share links.
+
+### Internal
+
+- New storage keys `vb-saved-teams` and `vb-rule-presets`; `settings.matchType` is a setup default, not a match rule. `STORAGE_SCHEMA` is unchanged.
+- `coerceSettingValue()` is extracted from `loadSettings()` and shared with `sanitizeRules()`. One sanitizer per item type serves storage loads, saves and imports.
+- Share payload `{v:1,t,d}` is base64url over UTF-8 bytes in the URL hash. The `<head>` entry gate strips `#share=` before the gtag tag, so roster data never reaches analytics; `location.search` is preserved.
+- Minified sizes after this release: app.js 114,913 B (from 95,590), styles.css 79,561 B (from 75,438) — gates 130,000 / 95,000.
+- Toast messages and inline setup errors are announced through an always-rendered visually hidden live region (`#appLive`); deleting or undoing returns focus to a stable control. Off setup/home the toast sits at the bottom so it never covers the scoreboard's undo button.
+
 ## v4.30 — 2026-11-16
 
 Undo of the point that ended a set now puts that set back exactly as it was. Since v2.02 it restored the score in the old side order but left the team names in the new one.

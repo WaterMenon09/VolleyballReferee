@@ -299,7 +299,7 @@ body::after {
 
 /* ── Shared input skin (team inputs, settings numbers, feedback fields) ── */
 .team-input input, .settings-grid input[type="number"],
-#feedbackEmail, #feedbackMessage {
+#feedbackEmail, #feedbackMessage, #presetName, #importInput, .preset-select {
     width: 100%;
     background: rgba(5, 13, 38, 0.45);
     border: 1px solid var(--stroke-2);
@@ -312,7 +312,7 @@ body::after {
     transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .team-input input:focus, .settings-grid input[type="number"]:focus,
-#feedbackEmail:focus, #feedbackMessage:focus {
+#feedbackEmail:focus, #feedbackMessage:focus, #presetName:focus, #importInput:focus, .preset-select:focus {
     outline: none;
     border-color: var(--gold);
     background: rgba(5, 13, 38, 0.65);
@@ -527,6 +527,76 @@ body::after {
 }
 .btn-score:active { transform: scale(0.96); }
 
+/* ── Saved teams, rule presets & share links (v4.31) ── */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+.btn-sm { min-height: 44px; padding: 0 var(--sp-3); font-size: 0.88rem; }
+.btn-icon { min-width: 44px; padding: 0; }
+.team-card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); }
+.saved-list, .saved-row { list-style: none; margin: 0; padding: 0; }
+.saved-list {
+    background: var(--surface-1); border: 1px solid var(--stroke-1); border-radius: var(--r-sm);
+    max-height: 264px; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: rgba(var(--gold-rgb), 0.3) transparent;
+}
+.saved-list::-webkit-scrollbar { width: 4px; }
+.saved-list::-webkit-scrollbar-thumb { background: rgba(var(--gold-rgb), 0.3); border-radius: 2px; }
+.saved-row { display: flex; align-items: center; gap: var(--sp-1); padding-right: var(--sp-1); }
+.saved-row + .saved-row { border-top: 1px solid var(--stroke-1); }
+.saved-load {
+    flex: 1; min-width: 0; min-height: 44px; padding: var(--sp-2) var(--sp-3);
+    display: grid; grid-template-columns: auto 1fr; column-gap: var(--sp-3); align-items: center;
+    background: none; border: 0; border-radius: var(--r-sm); color: var(--ink); text-align: left; cursor: pointer;
+    font: inherit;
+}
+.saved-load:hover { background: var(--surface-2); }
+.saved-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-45); }
+.saved-name { font-weight: 600; overflow-wrap: anywhere; }
+.saved-meta { grid-column: 2; font-size: 0.8rem; color: var(--ink-45); }
+.setup-hint { font-size: 0.88rem; line-height: 1.4; color: var(--ink-65); margin: 0; overflow-wrap: anywhere; }
+.setup-hint.is-error { color: var(--error-text); }
+#colorClashNote {
+    background: rgba(var(--gold-rgb), 0.08); border-left: 3px solid var(--gold); color: var(--ink-85);
+    padding: var(--sp-3) var(--sp-4); border-radius: var(--r-sm); margin-top: var(--sp-4);
+}
+.rule-presets { margin-top: var(--sp-3); }
+.rule-presets, .share-import { width: 100%; max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
+.share-import { margin: 0 auto var(--sp-4); }
+.rule-presets .preset-select { width: 100%; color-scheme: dark; }
+.rules-summary { margin: 0; font-size: 0.9rem; line-height: 1.4; color: var(--ink-65); overflow-wrap: anywhere; }
+.preset-actions, .preset-save-row, .import-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); width: 100%; }
+.preset-save-row input, .import-row input { flex: 1 1 160px; min-width: 0; width: auto; }
+.import-panel { width: 100%; display: flex; flex-direction: column; gap: var(--sp-3); text-align: center; }
+.link-btn {
+    background: transparent; border: 0; min-height: 44px; padding: 0 var(--sp-3); cursor: pointer;
+    color: var(--ink-65); font: 600 0.9rem/1 var(--font-body); text-decoration: underline; text-underline-offset: 3px;
+}
+.link-btn:hover { color: var(--ink); }
+.app-notice {
+    position: fixed; z-index: calc(var(--z-modal) + 1);
+    top: calc(52px + env(safe-area-inset-top, 0px) + var(--sp-2));
+    left: var(--sp-3); right: var(--sp-3); max-width: 480px; margin: 0 auto;
+    display: flex; align-items: center; gap: var(--sp-1);
+    padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-4);
+    background: var(--navy-700); border: 1px solid rgba(var(--gold-rgb), 0.45);
+    border-radius: var(--r-md); box-shadow: var(--shadow-2);
+    opacity: 0; visibility: hidden; transform: translateY(-8px); pointer-events: none;
+    transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out), visibility 0s linear var(--dur-med);
+}
+.app-notice.is-on { opacity: 1; visibility: visible; transform: none; pointer-events: auto; transition-delay: 0s; }
+/* Off setup/home the toast only reports an import landing mid-match: at the top it covered the
+   scoreboard's undo button in landscape, so it sits at the bottom there. */
+body:not([data-screen="setup"]):not([data-screen="home"]) .app-notice {
+    top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--sp-3)); transform: translateY(8px);
+}
+body:not([data-screen="setup"]):not([data-screen="home"]) .app-notice.is-on { transform: none; }
+#appNoticeClose { font-size: 1.5rem; }
+#appNoticeText { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.92rem; line-height: 1.35; }
+.app-notice-btn {
+    min-width: 44px; min-height: 44px; padding: 0 var(--sp-2); background: transparent; border: 0;
+    color: var(--gold); font: 700 0.9rem/1 var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer;
+}
+
 /* ── Focus-visible accessibility ─────────────────────────────────────────── */
 
 .btn:focus-visible,
@@ -540,6 +610,10 @@ body::after {
 .rotation-setup-pos:focus-visible,
 .available-player:focus-visible,
 .segmented label:focus-visible,
+.saved-load:focus-visible,
+.link-btn:focus-visible,
+.app-notice-btn:focus-visible,
+.preset-select:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 .switch:focus-visible {

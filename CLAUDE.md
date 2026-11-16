@@ -77,7 +77,7 @@ are correct:
   OG/Twitter and JSON-LD in `index.html` and `guides/*.html`; `sitemap.xml`; `robots.txt`), as do
   `github.com/watermenon09/VolleyballReferee` links. "Finishing the rename" breaks links and unfurls.
 - **Every `localStorage` key keeps its `vb-` prefix** (`vb-settings`, `vb-match-state`,
-  `vb-match-history`, `vb-team-colors`, `vb-install-dismissed`); renaming one silently wipes users'
+  `vb-match-history`, `vb-team-colors`, `vb-install-dismissed`, `vb-saved-teams`, `vb-rule-presets`); renaming one silently wipes users'
   data or re-shows the one-time iOS install banner. Never rebrand a storage key. `vb-match-state` is
   also hard-coded in `index.html`'s `<head>` entry gate, independently of `STORAGE_KEY`.
 - **The `vbref-` SW cache prefix stays** — it is internal, and `sw.js`'s cleanup filters on
@@ -138,8 +138,9 @@ mutations with it. Other screens have their own renderers (`renderFinalScore()`,
 ### Settings and rules
 
 Settings live in `vb-settings`. `loadSettings()` merges them over `DEFAULT_SETTINGS` with per-field
-type checks and clamping, so a new setting with a default is safe — **if it is boolean or
-integer**; a string or float setting needs its own branch.
+type checks and clamping (via `coerceSettingValue()`, shared with `sanitizeRules()`), so a new
+setting with a default is safe — **if it is boolean or integer**; a string or float setting needs
+its own branch **there**.
 
 - **Match rules** (every `RULE_KEYS` entry: timeouts, set break, set points, technical timeouts,
   `substitutionsPerSet`) — snapshotted into `state.rules` by `snapshotRules()` in `beginMatch()`,
@@ -147,6 +148,9 @@ integer**; a string or float setting needs its own branch.
   back to a fresh `snapshotRules()` while `state.rules` is null: before `beginMatch()`, after
   `resetMatchState()`, or on a legacy restore.
 - **App preferences** (sound, vibration, keepAwake) — read live from `settings`; apply immediately.
+- **`settings.matchType` (3|5) is a setup default, not a match rule** — absent from `RULE_KEYS`. It
+  persists the format radio so a Best-of-5 preset does not read "Custom rules" after every reload.
+  `state.matchType` is still read from the radio in `startMatch()`.
 
 `WEB3FORMS_ACCESS_KEY` in `app.js` holds a live key (the `TODO(owner)` beside it is stale).
 
@@ -254,6 +258,9 @@ Enforcement is defence-in-depth: `showSubModal()` disables the illegal chip and 
 - `substitutionsPerSet` is a **match rule**: `null` = unlimited, `0` = a literal "none permitted". Never `Infinity` — `JSON.stringify(Infinity)` is `null`, so it cannot round-trip. Read it only through `getRules()`; `NULLABLE_SETTINGS` exists because `onSettingChange()`'s `parseInt('')` → `NaN` would otherwise revert an intentionally cleared field.
 
 ### Modal focus trap and dialog a11y (v4.24)
+
+(`stashModalInvoker()` skips `.app-notice` so focus never returns to the v4.31 toast. The toast is
+not a modal; the count stays 10.)
 
 All ten modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
 each modal's `class` attribute** — `observeModalVisibility()`, registered in `init()` — **not** by
@@ -415,7 +422,8 @@ match always wins and routes to its own screen exactly as before.
   `closest()` matches first — but if you add a modal trigger
   inside `#setup` that is not itself focusable, check this.
 - **The two-part entry gate.** A synchronous `<head>` script sets `data-entry="app"` on `<html>`
-  when `vb-match-state` exists, and CSS hides `#home` so a restore cannot flash it.
+  when `vb-match-state` exists (**and for a `#share=` landing**, which routes to `#setup`, not
+  `#home`; `routeInitialScreen()`'s removal covers both), and CSS hides `#home` so a restore cannot flash it.
   `routeInitialScreen()` then **removes that attribute** once `showScreen()` has set the `hidden`
   class. Deleting the removal permanently hides the homepage from anyone holding a stale,
   unrestorable `vb-match-state` — presence in storage is not the same as restorable.
@@ -552,6 +560,56 @@ The result screen renders a **computed stats layer** derived entirely from persi
 - `buildMatchStoryCards()` caps the strip at 5. Selection priority is **not** display order: the two never-hide cards (Total Rallies, Points) take guaranteed slots, remaining slots go story-first. Display order stays left-to-right as pushed.
 - **Colour rule:** use `sideColors()`, which resolves the identity-mapped `--team1-color`/`--team2-color` (keyed to `originalId`) into the current side order. Never use those custom properties directly for anything ordered by side.
 - **Restore path is the regression trap.** `endMatch({fromRestore:true})` runs the same render on reload, so every element must derive from persisted state only — no transient variables, no `Date.now()` in the render path. After changing anything here, verify a reload on the result screen re-renders identically and the count-up does not replay.
+
+### Saved teams, rule presets and share links (v4.31)
+
+Two device-local libraries (`vb-saved-teams`, `vb-rule-presets`) surfaced inline on `#setup`. Teams
+are auto-saved on Start Match; presets are saved by name. Either can be shared as a one-item link in
+the URL hash. A paste-import box exists because an iOS installed PWA's storage is separate from
+Safari's, so a link opened in Safari cannot reach it.
+
+**Maintenance traps:**
+
+- **The `#share=` strip in the `<head>` gate must stay ABOVE the gtag tag, in its own `try`.** gtag
+  stamps its hits with `document.location`; this is why roster data never reaches GA. Never move it
+  into `app.js` alone, and never switch to a query string (SW navigation cache key, server logs).
+  **Known gap:** with GA4 Enhanced Measurement "browser history events" on, a hash pasted into an
+  already-open tab can be seen by gtag before the `hashchange` strip — keep that toggle off.
+- **`takeShareFromHash()` / `_pendingShare` live at top level, outside `init()`:** the stale-
+  `index.html` fallback (no `window.__vbShare`) and the `hashchange` path.
+- **`handleIncomingShare()` never calls `showScreen()`, never touches `state`, never calls
+  `saveState()`** — an import must not disturb a restored match. An imported preset is never
+  auto-applied. Its `track()` params (and every other event's here) carry no names, jerseys,
+  payloads or URLs.
+- **One sanitizer per type (`sanitizeTeam`, `sanitizePreset`) serves loader, upsert and import** —
+  do not add a second validation path. `sanitizeTeam` deliberately accepts exactly what
+  `validateSetup()` accepts (a captain with no roster is legal), so every team that can start a
+  match can be saved.
+- **Undo is item-scoped:** re-upsert the removed/previous item, or delete the added key. Never a
+  whole-list rewind — the toast outlives screen changes and Start Match's silent auto-save can land
+  inside its 10 s window. Upserts return `prevItem` for this. `startMatch()` calls `hideNotice()`
+  once validation passes.
+- **Auto-save** skips a side only when its name is empty, or it is "Team A"/"Team B" with no
+  jerseys, captain or libero. The key is the trimmed, lowercased name (`savedKey`); a name over 60
+  code points is not saved — never truncate, it is the key. The 30-team cap evicts the least
+  recently used (an unchanged reuse still moves a team to the top); the 12-preset cap refuses (updating an existing preset at the cap still works).
+- **The active preset is derived (`presetMatches`), not stored;** `_presetHint` only breaks ties
+  between identical twins. Presets write `settings` only — `state.rules` is still snapshotted solely
+  in `beginMatch()`.
+- **Share payload is `{v:1,t,d}` as base64url over UTF-8 bytes** (`TextEncoder`; plain `btoa`
+  throws on a character like ⚡). If the shape changes, bump `v` and keep a v1 decode branch — old
+  links live in chat histories.
+- **`#appNotice` is a visual toast toggled by `.is-on` at `--z-modal + 1`;** announcements go
+  through the always-rendered visually hidden `#appLive` via `announce()`, because a live region
+  that enters the accessibility tree together with its text (visibility/display toggled in the same
+  task) is often not announced — never put `role="status"` back on an element that is shown and
+  filled in the same task. `.saved-name` wraps with `overflow-wrap: anywhere` (v4.26 rule).
+- **Off `#setup`/`#home` the toast sits at the bottom** (`body:not([data-screen=…])` rule): there it
+  only reports an import landing mid-match, and at the top it covered `#undoPoint` at 844×390. When
+  focus leaves the toast, `noticeFocusFallback()` hands it to an open modal's `.modal-content` first
+  — the toast floats above modals, so focus left on `<body>` would escape the dialog's trap.
+- The homepage FAQ answer "Where does my match data go?" and its JSON-LD mention saved teams and
+  share links — keep them verbatim-equal.
 
 ### Team names wrap, they do not truncate (v4.26)
 

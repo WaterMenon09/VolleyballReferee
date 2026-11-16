@@ -82,7 +82,10 @@ const DEFAULT_SETTINGS = Object.freeze({
     // app prefs (read live)
     sound: true,
     vibration: true,
-    keepAwake: true
+    keepAwake: true,
+    // v4.31 setup default: the format radio's last choice, so a Best-of-5 preset survives a
+    // reload. NOT a rule (absent from RULE_KEYS): state.matchType still comes from the radio.
+    matchType: 3
 });
 const RULE_KEYS = ['timeoutDuration', 'timeoutsPerSet', 'technicalTimeouts',
                    'setBreakDuration', 'regularSetPoints', 'finalSetPoints',
@@ -117,7 +120,18 @@ const STORAGE_SCHEMA = 4;
 const HISTORY_KEY = 'vb-match-history';
 const HISTORY_MAX = 50;
 
-const APP_VERSION = 'v4.30';
+// v4.31 saved teams, rule presets and share links. The caps bound storage and link size.
+const SAVED_TEAMS_KEY = 'vb-saved-teams';
+const RULE_PRESETS_KEY = 'vb-rule-presets';
+const SAVED_TEAMS_MAX = 30;   // full → evict the least recently used: auto-save must never nag
+const RULE_PRESETS_MAX = 12;  // full → refuse
+const TEAM_NAME_MAX = 60;     // code points; the name is the key, so longer is skipped, never truncated
+const PRESET_NAME_MAX = 30;
+const TEAM_PLAYERS_MAX = 30;
+const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
+const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
+
+const APP_VERSION = 'v4.31';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -125,6 +139,15 @@ const APP_VERSION = 'v4.30';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v4.31',
+        date: 'Nov 16, 2026',
+        changes: [
+            'Your teams are now remembered. Start a match once, and next time pick the roster, captain, libero and colour from "Saved teams" instead of typing them again.',
+            'Save your match rules as a named preset — points, timeouts, substitutions, best of 3 or 5 — and switch between competitions in one tap.',
+            'Share a team or a preset as a link. On iPhone, paste the link into "Import a shared link" on the setup screen to bring it into the installed app.'
+        ]
+    },
     {
         version: 'v4.30',
         date: 'Nov 16, 2026',
@@ -246,6 +269,22 @@ function track(name, params) {
         }
     } catch (_) {}
 }
+
+// ── Share-link intake (v4.31) ──
+// Top level, NOT in init(): this must run before init()'s first GA hit. index.html's head gate
+// normally strips #share= first (window.__vbShare); this is the fallback, plus the path for a
+// link pasted into an already-open tab. The payload carries roster data, so it never reaches GA.
+function takeShareFromHash() {
+    const h = location.hash;
+    if (h.indexOf('#share=') !== 0) return null;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
+    return h.slice(7);
+}
+let _pendingShare = typeof window.__vbShare === 'string' ? window.__vbShare : takeShareFromHash();
+window.addEventListener('hashchange', () => {
+    const p = takeShareFromHash(); // in-page anchors fire hashchange too
+    if (p !== null) handleIncomingShare(p, 'link');
+});
 
 // ── Virtual page views (v4.21) ────────────────────────────────────────────────────────
 // The app never navigates, so GA4 records exactly ONE page_view per session and attributes
@@ -538,6 +577,19 @@ function initWebVitals() {
     window.addEventListener('pagehide', reportWebVitals);
 }
 
+// One coercion for vb-settings and for rule presets / share links (sanitizeRules), so a preset
+// can never hold a value loadSettings() would reject. undefined = invalid → caller keeps default.
+// matchType runs first: it has no SETTINGS_RANGES entry, so parseInt would let 4 through.
+function coerceSettingValue(key, raw) {
+    if (key === 'matchType') return raw === 5 || raw === '5' ? 5 : 3;
+    if (typeof DEFAULT_SETTINGS[key] === 'boolean') return !!raw;
+    if (raw === null && NULLABLE_SETTINGS.has(key)) return null;
+    const n = parseInt(raw, 10);
+    if (Number.isNaN(n)) return undefined;
+    const range = SETTINGS_RANGES[key];
+    return range ? Math.min(range[1], Math.max(range[0], n)) : n;
+}
+
 function loadSettings() {
     try {
         const raw = localStorage.getItem(SETTINGS_KEY);
@@ -545,15 +597,9 @@ function loadSettings() {
         const parsed = JSON.parse(raw);
         const next = { ...DEFAULT_SETTINGS };
         for (const key of Object.keys(DEFAULT_SETTINGS)) {
-            if (!(key in parsed)) continue; // missing → keep default
-            if (typeof DEFAULT_SETTINGS[key] === 'boolean') {
-                next[key] = !!parsed[key];
-            } else {
-                const n = parseInt(parsed[key], 10);
-                if (Number.isNaN(n)) continue; // invalid → keep default
-                const range = SETTINGS_RANGES[key];
-                next[key] = range ? Math.min(range[1], Math.max(range[0], n)) : n;
-            }
+            if (!(key in parsed)) continue; // missing → keep default (`in` throws on a primitive → catch)
+            const v = coerceSettingValue(key, parsed[key]);
+            if (v !== undefined) next[key] = v;
         }
         settings = next;
     } catch (_) { settings = { ...DEFAULT_SETTINGS }; }
@@ -784,6 +830,7 @@ function onSettingChange(input) {
         }
     }
     saveSettings();
+    refreshPresetUI();
     track('settings_changed', { setting: key, value: String(settings[key]) });
 }
 
@@ -1037,6 +1084,13 @@ function applyTeamColors(c1, c2) {
     document.getElementById('team1Color').value = c1;
     document.getElementById('team2Color').value = c2;
     try { localStorage.setItem('vb-team-colors', JSON.stringify({ c1, c2 })); } catch (_) {}
+    const clash = document.getElementById('colorClashNote');
+    if (clash) {
+        const wasHidden = clash.classList.contains('hidden');
+        const same = c1.toLowerCase() === c2.toLowerCase();
+        clash.classList.toggle('hidden', !same);
+        if (same && wasHidden) announce(clash.textContent);
+    }
 }
 
 function restoreSavedMatch() {
@@ -1183,6 +1237,8 @@ function init() {
         settings = { ...DEFAULT_SETTINGS };
         saveSettings();
         syncSettingsInputs();
+        setMatchTypeRadio(settings.matchType); // A3
+        refreshPresetUI();
         if (settings.keepAwake && matchIsLive()) acquireWakeLock();
         track('settings_reset');
     });
@@ -1264,8 +1320,15 @@ function init() {
     document.addEventListener('keydown', handleModalKeydown, true);
     MODAL_IDS.forEach(id => observeModalVisibility(document.getElementById(id)));
 
+    try { initSavedItems(); } catch (_) {}
     initHome();
     routeInitialScreen();
+    // After routing, so a restored match keeps its own screen; the import only saves and toasts.
+    if (_pendingShare !== null) {
+        const p = _pendingShare;
+        _pendingShare = null;
+        try { handleIncomingShare(p, 'link'); } catch (_) {}
+    }
 
     // Pure safety net now: routeInitialScreen() calls showScreen() on BOTH branches, so every
     // entry path has already reported. Kept because nothing structurally prevents a future
@@ -1298,7 +1361,7 @@ function routeInitialScreen() {
         });
     }
     try {
-        if (!restored) showScreen('home');
+        if (!restored) showScreen(_pendingShare !== null ? 'setup' : 'home');
     } finally {
         // MUST run even if showScreen() throws. While data-entry is set the gate's own rule
         // hides #home, and #setup is `hidden` in the markup — so skipping this leaves the page
@@ -2740,6 +2803,550 @@ function closeDeciderSwitchModal() {
     swapTeams();
 }
 
+// ── Saved teams, rule presets, share links (v4.31) ──
+// One sanitizer per type, shared by the loaders, the upserts and the share decoder: storage and
+// links are both untrusted. Each builds its object literally in a fixed key order, because 'same'
+// detection and share round-trips compare with JSON.stringify. They reject; they never repair.
+function savedKey(name) { return String(name).trim().toLowerCase(); }
+
+function isPlainObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+
+function cleanItemName(v, max) {
+    if (typeof v !== 'string') return null;
+    const s = v.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim();
+    const len = [...s].length;
+    return len >= 1 && len <= max ? s : null;
+}
+
+// Accepts exactly what validateSetup() accepts for one team (a captain with no roster is legal),
+// so a team that just started a match can always be saved.
+function sanitizeTeam(raw) {
+    if (!isPlainObject(raw) || !Array.isArray(raw.players)) return null;
+    const name = cleanItemName(raw.name, TEAM_NAME_MAX);
+    if (name === null || raw.players.length > TEAM_PLAYERS_MAX) return null;
+    if (!raw.players.every(p => typeof p === 'string' || Number.isFinite(p))) return null;
+    const players = raw.players.map(p => String(p).trim());
+    const role = v => (v == null ? '' : String(v).trim()) || null;
+    const captain = role(raw.captain), libero = role(raw.libero);
+    if (validateSetup(name, '', players, [], captain, null, libero, null).length) return null;
+    if (typeof raw.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(raw.color)) return null;
+    return { name, players, captain, libero, color: raw.color.toLowerCase() };
+}
+
+// Exactly RULE_KEYS, in order. Missing or invalid → the default; substitutionsPerSet null stays null.
+function sanitizeRules(raw) {
+    const src = isPlainObject(raw) ? raw : {};
+    const out = {};
+    for (const key of RULE_KEYS) {
+        const v = src[key] === undefined ? undefined : coerceSettingValue(key, src[key]);
+        out[key] = v === undefined ? DEFAULT_SETTINGS[key] : v;
+    }
+    return out;
+}
+
+function sanitizePreset(raw) {
+    if (!isPlainObject(raw) || !isPlainObject(raw.rules)) return null;
+    const name = cleanItemName(raw.name, PRESET_NAME_MAX);
+    const matchType = Number(raw.matchType);
+    if (name === null || (matchType !== 3 && matchType !== 5)) return null;
+    return { name, matchType, rules: sanitizeRules(raw.rules) };
+}
+
+// Never throws, never writes: bad entries and later duplicate keys are dropped, not repaired.
+function readSavedList(storageKey, sanitize, max) {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        if (!Array.isArray(parsed)) return [];
+        const out = [], seen = new Set();
+        for (const raw of parsed) {
+            const item = sanitize(raw);
+            if (!item || seen.has(savedKey(item.name))) continue;
+            seen.add(savedKey(item.name));
+            out.push(item);
+            if (out.length >= max) break;
+        }
+        return out;
+    } catch (_) { return []; }
+}
+
+function writeSavedList(storageKey, list) {
+    try { localStorage.setItem(storageKey, JSON.stringify(list)); return true; } catch (_) { return false; }
+}
+
+function indexOfSaved(list, name) {
+    const key = savedKey(name);
+    return list.findIndex(x => savedKey(x.name) === key);
+}
+
+function loadSavedTeams() { return readSavedList(SAVED_TEAMS_KEY, sanitizeTeam, SAVED_TEAMS_MAX); }
+function writeSavedTeams(list) { return writeSavedList(SAVED_TEAMS_KEY, list); }
+function loadRulePresets() { return readSavedList(RULE_PRESETS_KEY, sanitizePreset, RULE_PRESETS_MAX); }
+function writeRulePresets(list) { return writeSavedList(RULE_PRESETS_KEY, list); }
+
+// Upserts return the previous version of THIS key only (prevItem), never a list snapshot: undo
+// re-upserts or deletes one item, so a Start Match auto-save inside the undo window survives.
+// A failed storage write is swallowed, as in saveSettings().
+function upsertSavedTeam(raw) {
+    const item = sanitizeTeam(raw);
+    if (!item) return { status: 'invalid', item: null, prevItem: null };
+    const list = loadSavedTeams(), i = indexOfSaved(list, item.name);
+    const prevItem = i < 0 ? null : list[i];
+    const same = !!prevItem && JSON.stringify(prevItem) === JSON.stringify(item);
+    if (same && i === 0) return { status: 'same', item, prevItem };
+    // An unchanged reuse still moves the team to the top: the list is most-recently-USED, so a
+    // team used every week must never be the one the 30-team cap evicts.
+    if (i >= 0) list.splice(i, 1);
+    list.unshift(item); // most recently saved first; the slice evicts the oldest
+    writeSavedTeams(list.slice(0, SAVED_TEAMS_MAX));
+    return { status: same ? 'same' : prevItem ? 'updated' : 'added', item, prevItem };
+}
+
+function deleteSavedTeam(key) {
+    const list = loadSavedTeams(), i = indexOfSaved(list, key);
+    if (i < 0) return { removed: null };
+    const removed = list.splice(i, 1)[0];
+    writeSavedTeams(list);
+    return { removed };
+}
+
+// Presets keep insertion order and refuse at the cap. The key check runs first, so updating an
+// existing preset at the cap still succeeds (an undo of an update relies on this).
+function upsertRulePreset(raw) {
+    const item = sanitizePreset(raw);
+    if (!item) return { status: 'invalid', item: null, prevItem: null };
+    const list = loadRulePresets(), i = indexOfSaved(list, item.name);
+    const prevItem = i < 0 ? null : list[i];
+    if (prevItem && JSON.stringify(prevItem) === JSON.stringify(item)) return { status: 'same', item, prevItem };
+    if (i >= 0) list[i] = item;
+    else if (list.length >= RULE_PRESETS_MAX) return { status: 'full', item, prevItem: null };
+    else list.push(item);
+    writeRulePresets(list);
+    return { status: prevItem ? 'updated' : 'added', item, prevItem };
+}
+
+function deleteRulePreset(key) {
+    const list = loadRulePresets(), i = indexOfSaved(list, key);
+    if (i < 0) return { removed: null };
+    const removed = list.splice(i, 1)[0];
+    writeRulePresets(list);
+    return { removed };
+}
+
+// Share payload: {v:1, t:'team'|'rules', d:item} → UTF-8 → base64url. Links live on in chat
+// histories, so a future shape change bumps v and keeps a v1 decode branch.
+function b64urlEncode(str) {
+    let bin = '';
+    for (const b of new TextEncoder().encode(str)) bin += String.fromCharCode(b);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function b64urlDecode(s) {
+    try {
+        const b64 = s.replace(/-/g, '+').replace(/_/g, '/');
+        const bin = atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
+        if (bin.length > SHARE_BYTES_MAX) return null;
+        return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+    } catch (_) { return null; }
+}
+
+function encodeShare(type, item) { return b64urlEncode(JSON.stringify({ v: 1, t: type, d: item })); }
+
+// Never throws and never logs: the payload is attacker-controlled. Length and charset are checked
+// before decoding; `t` is matched explicitly (an object lookup would reach the prototype).
+function decodeShare(payload) {
+    try {
+        if (typeof payload !== 'string' || payload.length > SHARE_ENC_MAX || !/^[A-Za-z0-9_-]+$/.test(payload)) return null;
+        const json = b64urlDecode(payload);
+        if (json === null) return null;
+        const o = JSON.parse(json);
+        if (!isPlainObject(o) || o.v !== 1 || !isPlainObject(o.d)) return null;
+        const item = o.t === 'team' ? sanitizeTeam(o.d) : o.t === 'rules' ? sanitizePreset(o.d) : null;
+        return item ? { type: o.t, item } : null;
+    } catch (_) { return null; }
+}
+
+// Accepts a full link or a bare payload (the paste box).
+function extractSharePayload(text) {
+    const s = String(text ?? '').trim();
+    const m = s.match(/#share=([A-Za-z0-9_-]+)/);
+    if (m) return m[1];
+    return /^[A-Za-z0-9_-]+$/.test(s) ? s : null;
+}
+
+function buildShareUrl(type, item) {
+    return location.origin + location.pathname + '#share=' + encodeShare(type, item);
+}
+
+// Decode + upsert. Touches no DOM and no match state; the caller owns messages and undo.
+function importShare(payload) {
+    const d = decodeShare(payload);
+    if (!d) return { status: 'invalid', type: null, item: null, prevItem: null };
+    const r = d.type === 'team' ? upsertSavedTeam(d.item) : upsertRulePreset(d.item);
+    return { status: r.status, type: d.type, item: r.item, prevItem: r.prevItem };
+}
+
+// ── Saved teams wiring + toast (v4.31) ──
+let _noticeTimer = null, _noticeUndo = null;
+function announce(text) {
+    const el = document.getElementById('appLive');
+    if (!el) return;
+    el.textContent = '';
+    setTimeout(() => { el.textContent = text || ''; }, 50); // re-announces identical consecutive messages
+}
+function focusFirst(...cands) {
+    for (const el of cands) {
+        if (el && el.offsetParent !== null) { el.focus(); return el; }
+    }
+    return null;
+}
+function focusInNotice() {
+    const n = document.getElementById('appNotice');
+    return !!(n && n.contains(document.activeElement));
+}
+let _noticeAfterUndo = null;
+function hideNotice() {
+    clearTimeout(_noticeTimer); _noticeUndo = null; _noticeAfterUndo = null;
+    const n = document.getElementById('appNotice');
+    if (n) n.classList.remove('is-on');
+}
+// One toast at a time; Undo is one-shot and only offered when the caller supplies a fn.
+function showNotice(text, undoFn, afterUndo) {
+    const n = document.getElementById('appNotice');
+    if (!n) return;
+    clearTimeout(_noticeTimer);
+    document.getElementById('appNoticeText').textContent = text;
+    _noticeUndo = undoFn || null;
+    _noticeAfterUndo = afterUndo || null;
+    announce(text);
+    document.getElementById('appNoticeUndo').classList.toggle('hidden', !undoFn);
+    n.classList.add('is-on');
+    _noticeTimer = setTimeout(hideNotice, undoFn ? 10000 : 6000);
+}
+
+const SAVED_ICONS = {
+    share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+    del: '<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14M10 11v6M14 11v6"/>'
+};
+function savedIconBtn(act, label, icon) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn btn-secondary btn-icon'; b.dataset.act = act;
+    b.setAttribute('aria-label', label);
+    b.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon + '</svg>';
+    return b;
+}
+
+function renderSavedTeams() {
+    const teams = loadSavedTeams();
+    [1, 2].forEach(side => {
+        const toggle = document.getElementById('savedTeamsToggle' + side);
+        const list = document.getElementById('savedTeamsList' + side);
+        if (!toggle || !list) return;
+        toggle.textContent = `Saved teams (${teams.length})`;
+        toggle.classList.toggle('hidden', !teams.length);
+        if (!teams.length) { list.classList.add('hidden'); toggle.setAttribute('aria-expanded', 'false'); }
+        list.textContent = '';
+        teams.forEach(t => {
+            const li = document.createElement('li'); li.className = 'saved-row';
+            const load = document.createElement('button');
+            load.type = 'button'; load.className = 'saved-load'; load.dataset.act = 'load';
+            li.dataset.key = savedKey(t.name);
+            const dot = document.createElement('span'); dot.className = 'saved-dot'; dot.style.background = t.color;
+            const nm = document.createElement('span'); nm.className = 'saved-name'; nm.textContent = t.name;
+            const meta = document.createElement('span'); meta.className = 'saved-meta';
+            meta.textContent = t.players.length || t.captain || t.libero
+                ? `${t.players.length} players` + (t.captain ? ` · C ${t.captain}` : '') + (t.libero ? ` · L ${t.libero}` : '')
+                : 'No roster';
+            load.append(dot, nm, meta);
+            li.append(load, savedIconBtn('share', `Share ${t.name}`, SAVED_ICONS.share), savedIconBtn('delete', `Delete ${t.name}`, SAVED_ICONS.del));
+            list.appendChild(li);
+        });
+    });
+}
+
+function loadTeamIntoCard(side, t) {
+    document.getElementById(`team${side}Name`).value = t.name;
+    document.getElementById(`team${side}Players`).value = t.players.join(', ');
+    document.getElementById(`team${side}Captain`).value = t.captain || '';
+    document.getElementById(`team${side}Libero`).value = t.libero || '';
+    const cs = getComputedStyle(document.documentElement);
+    const c1 = side === 1 ? t.color : cs.getPropertyValue('--team1-color').trim();
+    const c2 = side === 2 ? t.color : cs.getPropertyValue('--team2-color').trim();
+    applyTeamColors(c1, c2);
+    document.getElementById('setupError').classList.add('hidden');
+}
+
+function onSavedListClick(e) {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const list = e.currentTarget, side = parseInt(list.dataset.side);
+    const row = btn.closest('.saved-row');
+    const key = row && row.dataset.key;
+    const team = loadSavedTeams().find(t => savedKey(t.name) === key);
+    if (!team) { renderSavedTeams(); return; }
+    if (btn.dataset.act === 'load') {
+        loadTeamIntoCard(side, team);
+        list.classList.add('hidden');
+        const tg = document.getElementById('savedTeamsToggle' + side);
+        tg.setAttribute('aria-expanded', 'false'); tg.focus();
+        track('saved_team_loaded', { side });
+    } else if (btn.dataset.act === 'delete') {
+        const idx = [...list.children].indexOf(row);
+        const { removed } = deleteSavedTeam(team.name);
+        renderSavedTeams();
+        const rows = [...list.querySelectorAll('.saved-load')];
+        focusFirst(rows[idx], rows[idx - 1], document.getElementById('savedTeamsToggle' + side), document.getElementById(`team${side}Name`));
+        // Per-item undo: a whole-list rewind would erase auto-saves made during the toast.
+        if (removed) showNotice(`Deleted ${removed.name}`, () => { upsertSavedTeam(removed); renderSavedTeams(); }, () => {
+            const k = savedKey(removed.name);
+            const r = [...list.children].find(li => li.dataset.key === k);
+            return !!focusFirst(r && r.querySelector('.saved-load'), document.getElementById('savedTeamsToggle' + side));
+        });
+    } else if (btn.dataset.act === 'share') {
+        shareSavedItem('team', team);
+    }
+}
+
+function splitJerseys(id) { return document.getElementById(id).value.split(',').map(n => n.trim()).filter(n => n); }
+
+function autoSaveTeams() {
+    const isDef = n => ['team a', 'team b'].includes(savedKey(n));
+    const val = id => document.getElementById(id).value;
+    const sides = [
+        { name: val('team1Name'), players: splitJerseys('team1Players'), captain: val('team1Captain') || null, libero: val('team1Libero') || null, colorInputId: 'team1Color' },
+        { name: val('team2Name'), players: splitJerseys('team2Players'), captain: val('team2Captain') || null, libero: val('team2Libero') || null, colorInputId: 'team2Color' }
+    ];
+    sides.forEach(s => {
+        const blank = !s.players.length && !s.captain && !s.libero;
+        if (!savedKey(s.name) || (isDef(s.name) && blank)) return;
+        upsertSavedTeam({ name: s.name, players: s.players, captain: s.captain, libero: s.libero, color: val(s.colorInputId) });
+    });
+    renderSavedTeams();
+}
+
+// ── Rule presets wiring (v4.31) ──
+// Applying a preset writes ONLY settings (never state): state.rules stays frozen mid-match.
+function currentMatchType() {
+    const r = document.querySelector('input[name="matchType"]:checked');
+    return r && r.value === '5' ? 5 : 3;
+}
+function rulesSummaryText(r) {
+    const subs = r.substitutionsPerSet === null ? 'subs unlimited'
+        : r.substitutionsPerSet === 0 ? 'no subs' : `${r.substitutionsPerSet} subs`;
+    const b = r.setBreakDuration, brk = `${Math.floor(b / 60)}:${String(b % 60).padStart(2, '0')}`;
+    return `Sets to ${r.regularSetPoints} · decider to ${r.finalSetPoints} · ${r.timeoutsPerSet} timeouts (${r.timeoutDuration}s) · ${subs} · break ${brk}`
+        + (r.technicalTimeouts ? ' · tech timeouts' : '');
+}
+function presetMatches(p) {
+    return p.matchType === currentMatchType() && RULE_KEYS.every(k => p.rules[k] === settings[k]);
+}
+let _presetHint = null; // name of the preset last applied/saved, so identical twins pick the right one
+function activePreset(list) {
+    const hit = list.find(p => savedKey(p.name) === savedKey(_presetHint || '') && presetMatches(p));
+    return hit || list.find(presetMatches) || null;
+}
+function setPresetStatus(msg, isErr) {
+    const el = document.getElementById('presetStatus');
+    el.textContent = msg || ''; el.classList.toggle('hidden', !msg); el.classList.toggle('is-error', !!isErr);
+    if (msg) announce(msg);
+}
+function refreshPresetUI() {
+    const sel = document.getElementById('presetSelect');
+    if (!sel) return;
+    const list = loadRulePresets(), act = activePreset(list);
+    sel.textContent = '';
+    const custom = document.createElement('option');
+    custom.value = ''; custom.textContent = 'Custom rules'; custom.disabled = true;
+    sel.appendChild(custom);
+    list.forEach(p => {
+        const o = document.createElement('option');
+        o.value = p.name; o.textContent = p.name; sel.appendChild(o);
+    });
+    sel.value = act ? act.name : '';
+    sel.classList.toggle('hidden', !list.length);
+    document.getElementById('rulesSummary').textContent = rulesSummaryText(snapshotRules());
+    document.getElementById('presetShareBtn').classList.toggle('hidden', !act);
+    document.getElementById('presetDeleteBtn').classList.toggle('hidden', !act);
+}
+function setMatchTypeRadio(n) {
+    const r = document.querySelector(`input[name="matchType"][value="${n}"]`);
+    if (r) r.checked = true;
+}
+function applyPreset(p) {
+    RULE_KEYS.forEach(k => { settings[k] = p.rules[k]; });
+    settings.matchType = p.matchType;
+    setMatchTypeRadio(p.matchType);
+    saveSettings(); syncSettingsInputs();
+    _presetHint = p.name;
+    refreshPresetUI();
+    track('preset_applied');
+}
+function hidePresetSaveRow() {
+    document.getElementById('presetSaveRow').classList.add('hidden');
+    document.getElementById('presetSaveBtn').focus();
+}
+function confirmPresetSave() {
+    const name = document.getElementById('presetName').value;
+    const r = upsertRulePreset({ name, matchType: currentMatchType(), rules: snapshotRules() });
+    if (r.status === 'invalid') return setPresetStatus('Give the preset a name.', true);
+    if (r.status === 'full') return setPresetStatus(`You already have ${RULE_PRESETS_MAX} presets — delete one first.`, true);
+    setPresetStatus('');
+    document.getElementById('presetSaveRow').classList.add('hidden');
+    _presetHint = r.item.name;
+    refreshPresetUI();
+    document.getElementById('presetSaveBtn').focus();
+    // Per-item undo (never a list rewind) so toast-window auto-saves survive.
+    if (r.status === 'added') showNotice(`Saved preset ${r.item.name}`, () => { deleteRulePreset(r.item.name); refreshPresetUI(); }, presetFocus);
+    else if (r.status === 'updated') showNotice(`Updated preset ${r.item.name}`, () => { upsertRulePreset(r.prevItem); refreshPresetUI(); }, presetFocus);
+    else showNotice(`Preset ${r.item.name} is already saved`);
+}
+
+// ── Share links and import (v4.31) ──
+// Never routes, never touches `state`, never saves state: a link opened mid-match must leave the
+// restored match byte-identical. An imported preset is saved, never auto-applied.
+function setImportStatus(msg, isErr) {
+    const el = document.getElementById('importStatus');
+    el.textContent = msg || ''; el.classList.toggle('hidden', !msg); el.classList.toggle('is-error', !!isErr);
+    if (msg) announce(msg);
+}
+function handleIncomingShare(payload, source) {
+    if (source === 'link') payload = extractSharePayload('#share=' + payload) ?? '';
+    const r = importShare(payload);
+    track('share_import', { type: r.type || 'unknown', source, result: r.status }); // never names or payloads
+    let msg, undo = null;
+    if (r.status === 'invalid') msg = "That isn't a valid SpikeSheet team or rules link.";
+    else if (r.status === 'full') msg = `You already have ${RULE_PRESETS_MAX} rule presets — delete one, then import again.`;
+    else {
+        const q = `${r.type === 'team' ? 'Team' : 'Preset'} "${r.item.name}"`;
+        msg = r.status === 'same' ? `${q} is already saved.` : r.status === 'added' ? `${q} saved.` : `${q} updated from the link.`;
+        if (r.status === 'updated') {
+            const prev = r.prevItem; // A6: restore this one item, never rewind the list
+            undo = () => { r.type === 'team' ? upsertSavedTeam(prev) : upsertRulePreset(prev); renderSavedTeams(); refreshPresetUI(); };
+        }
+        if (_currentScreen !== 'setup') msg += " It'll be ready at your next match setup.";
+    }
+    renderSavedTeams(); refreshPresetUI();
+    if (source === 'paste') {
+        if (r.status === 'invalid' || r.status === 'full') { setImportStatus(msg, true); return r.status; }
+        document.getElementById('importInput').value = '';
+        setImportStatus('');
+    }
+    showNotice(msg, undo, () => {
+        if (_currentScreen !== 'setup') return false;
+        return !!focusFirst(document.getElementById('savedTeamsToggle1'), document.getElementById('presetSaveBtn'));
+    });
+    return r.status;
+}
+function runPasteImport() {
+    handleIncomingShare(extractSharePayload(document.getElementById('importInput').value) ?? '', 'paste');
+}
+
+// Mirrors shareResult(). Called straight from a click, so navigator.share keeps its user activation.
+async function shareSavedItem(type, item) {
+    const url = buildShareUrl(type, item);
+    let method = 'share';
+    if (navigator.share) {
+        try {
+            await navigator.share({ title: 'SpikeSheet', text: `SpikeSheet ${type === 'team' ? 'team' : 'rules'}: ${item.name}`, url });
+        } catch (err) {
+            if (!err || err.name !== 'AbortError') showNotice("Couldn't share.");
+            return;
+        }
+    } else {
+        method = 'clipboard';
+        try { // inside the try: navigator.clipboard is undefined on non-secure origins
+            await navigator.clipboard.writeText(url);
+            showNotice('Link copied.');
+        } catch (_) { showNotice("Couldn't copy the link."); return; }
+    }
+    track('share_link', { type, method });
+}
+
+function initImport() {
+    const $ = id => document.getElementById(id);
+    $('importToggle').addEventListener('click', e => {
+        const open = $('importPanel').classList.toggle('hidden') === false;
+        e.currentTarget.setAttribute('aria-expanded', String(open));
+        if (open) $('importInput').focus();
+    });
+    $('importGo').addEventListener('click', runPasteImport);
+    $('importInput').addEventListener('keydown', e => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') { e.preventDefault(); runPasteImport(); }
+    });
+}
+
+// Focus leaving the hidden toast: an open modal's dialog first (the toast floats above modals, and
+// focus outside the dialog escapes its trap), else Start on setup, else nowhere.
+function noticeFocusFallback() {
+    const open = MODAL_IDS.map(id => document.getElementById(id)).find(m => m && !m.classList.contains('hidden'));
+    const dialog = open && open.querySelector('.modal-content');
+    if (dialog) { dialog.focus(); return; }
+    if (!(_currentScreen === 'setup' && focusFirst(document.getElementById('startMatch')))) document.activeElement.blur();
+}
+
+function initSavedItems() {
+    document.getElementById('appNoticeClose').addEventListener('click', () => {
+        const was = focusInNotice();
+        hideNotice();
+        if (was) noticeFocusFallback();
+    });
+    document.getElementById('appNoticeUndo').addEventListener('click', () => {
+        const fn = _noticeUndo, after = _noticeAfterUndo, was = focusInNotice();
+        hideNotice(); if (fn) fn();
+        if (was && !(after && after())) noticeFocusFallback();
+    });
+    [1, 2].forEach(side => {
+        const list = document.getElementById('savedTeamsList' + side);
+        list.addEventListener('click', onSavedListClick);
+        document.getElementById('savedTeamsToggle' + side).addEventListener('click', e => {
+            const open = list.classList.toggle('hidden') === false;
+            e.currentTarget.setAttribute('aria-expanded', String(open));
+        });
+    });
+    renderSavedTeams();
+    initPresets();
+    initImport();
+}
+
+function presetFocus() { return !!focusFirst(document.getElementById('presetSelect'), document.getElementById('presetSaveBtn')); }
+function initPresets() {
+    const $ = id => document.getElementById(id);
+    setMatchTypeRadio(settings.matchType); // A3: before the first refresh
+    document.querySelectorAll('input[name="matchType"]').forEach(r => r.addEventListener('change', () => {
+        settings.matchType = currentMatchType(); saveSettings(); refreshPresetUI();
+    }));
+    $('presetSelect').addEventListener('change', e => {
+        const p = loadRulePresets().find(x => x.name === e.target.value);
+        if (p) applyPreset(p); else refreshPresetUI();
+    });
+    $('presetSaveBtn').addEventListener('click', () => {
+        setPresetStatus('');
+        $('presetName').value = _presetHint || '';
+        $('presetSaveRow').classList.remove('hidden');
+        $('presetName').focus();
+    });
+    $('presetSaveConfirm').addEventListener('click', confirmPresetSave);
+    $('presetSaveCancel').addEventListener('click', () => { setPresetStatus(''); hidePresetSaveRow(); });
+    $('presetName').addEventListener('keydown', e => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') { e.preventDefault(); confirmPresetSave(); }
+        else if (e.key === 'Escape') { setPresetStatus(''); hidePresetSaveRow(); }
+    });
+    $('presetDeleteBtn').addEventListener('click', () => {
+        const act = activePreset(loadRulePresets());
+        if (!act) return;
+        const { removed } = deleteRulePreset(act.name);
+        refreshPresetUI();
+        focusFirst($('presetSaveBtn'));
+        if (removed) showNotice(`Deleted preset ${removed.name}`, () => { upsertRulePreset(removed); refreshPresetUI(); }, presetFocus);
+    });
+    $('presetShareBtn').addEventListener('click', () => {
+        const act = activePreset(loadRulePresets());
+        if (act) shareSavedItem('rules', act);
+    });
+    refreshPresetUI();
+}
+
 function startMatch() {
     const team1Name = document.getElementById('team1Name').value || 'Team A';
     const team2Name = document.getElementById('team2Name').value || 'Team B';
@@ -2765,6 +3372,8 @@ function startMatch() {
     }
 
     errorDiv.classList.add('hidden');
+    hideNotice();
+    try { autoSaveTeams(); } catch (_) {} // never blocks the match
 
     state.team1Name = team1Name;
     state.team2Name = team2Name;
@@ -3005,7 +3614,8 @@ let _lastModalInvoker = null;
 function stashModalInvoker(e) {
     if (!e.target || !e.target.closest) return;
     const el = e.target.closest(MODAL_INVOKER_SELECTOR);
-    if (el && !el.closest('.modal')) _lastModalInvoker = el;
+    // The toast (v4.31) floats above modals: a tap on Undo/Close is never what opened the next one.
+    if (el && !el.closest('.modal, .app-notice')) _lastModalInvoker = el;
 }
 
 const _modalInvokerFor = new Map(); // modalId -> element to refocus when that modal closes
