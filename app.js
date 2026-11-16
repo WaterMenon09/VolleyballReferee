@@ -117,7 +117,7 @@ const STORAGE_SCHEMA = 4;
 const HISTORY_KEY = 'vb-match-history';
 const HISTORY_MAX = 50;
 
-const APP_VERSION = 'v4.29';
+const APP_VERSION = 'v4.30';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -125,6 +125,13 @@ const APP_VERSION = 'v4.29';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v4.30',
+        date: 'Nov 16, 2026',
+        changes: [
+            'Undoing the point that won a set now puts that set back exactly as it was — the right team names beside the right scores, plus their timeouts. Before, the names could end up beside the other team\'s score, and the set could be recorded for the wrong team.'
+        ]
+    },
     {
         version: 'v4.29',
         date: 'Sep 2, 2026',
@@ -2649,6 +2656,11 @@ function swapTeams() {
         team2SubPairs: snap.team1SubPairs,
         team1LiberoIn: snap.team2LiberoIn,
         team2LiberoIn: snap.team1LiberoIn,
+        // v4.30: team-specific, so they swap. techTimeoutsFired is team-neutral and rides the
+        // `...snap` spread. A pre-v4.30 snapshot has none of these; undefined swaps harmlessly.
+        team1Timeouts: snap.team2Timeouts,
+        team2Timeouts: snap.team1Timeouts,
+        firstServer: snap.firstServer === 1 ? 2 : snap.firstServer === 2 ? 1 : snap.firstServer,
         currentSetPoints: snap.currentSetPoints.map(p => ({
             ...p,
             team: p.team === 1 ? 2 : 1,
@@ -3463,7 +3475,14 @@ function addPoint(team) {
         team2SubPairs: JSON.parse(JSON.stringify(subPairs(2))),
         currentSetStartedAt: state.currentSetStartedAt,
         team1LiberoIn: state.team1LiberoIn,
-        team2LiberoIn: state.team2LiberoIn
+        team2LiberoIn: state.team2LiberoIn,
+        // v4.30: per-set fields that checkSetWin() resets at a set transition. undoLastPoint()
+        // restores them ONLY when an undo crosses back over that transition — within a set
+        // they stay sticky (undo never refunds a timeout or re-arms a technical timeout).
+        team1Timeouts: state.team1Timeouts,
+        team2Timeouts: state.team2Timeouts,
+        firstServer: state.firstServer,
+        techTimeoutsFired: [...state.techTimeoutsFired]
     });
 
     // v4.21 Task 9: stamp the set's first rally. Pushed AFTER the snapshot above, so undoing
@@ -4139,6 +4158,15 @@ function undoLastPoint() {
     track('undo_point', { set: state.currentSet });
 
     const lastState = state.pointHistory.pop();
+    // v4.30: popping the snapshot of the point that ENDED the previous set. checkSetWin() ran
+    // exactly one switchSides() after that snapshot was pushed, and switchSides() never remaps
+    // pointHistory — so names/players/OriginalIds are one switch ahead of the snapshot's
+    // per-side fields. Reverse that switch first. (swapTeams() keeps snapshots in step with
+    // manual and decider swaps, so only the automatic transition switch is ever outstanding.)
+    // A match-ending point does not switch sides or advance currentSet, so it is not a crossing.
+    const crossesSetBoundary = lastState.currentSet !== state.currentSet;
+    if (crossesSetBoundary) switchSides();
+
     state.team1Score = lastState.team1Score;
     state.team2Score = lastState.team2Score;
     state.team1Sets = lastState.team1Sets;
@@ -4158,6 +4186,21 @@ function undoLastPoint() {
     state.currentSetStartedAt = lastState.currentSetStartedAt ?? null;
     state.team1LiberoIn = lastState.team1LiberoIn;
     state.team2LiberoIn = lastState.team2LiberoIn;
+
+    if (crossesSetBoundary) {
+        // Undo the rest of checkSetWin()'s set-transition resets. Snapshots pushed before
+        // v4.30 lack these fields: timeouts and firstServer then keep the new set's values, and
+        // the fired list falls back to every threshold the restored lead has already passed —
+        // a set cannot reach its winning point without passing all applicable thresholds.
+        if (typeof lastState.team1Timeouts === 'number') state.team1Timeouts = lastState.team1Timeouts;
+        if (typeof lastState.team2Timeouts === 'number') state.team2Timeouts = lastState.team2Timeouts;
+        if (lastState.firstServer === 1 || lastState.firstServer === 2) state.firstServer = lastState.firstServer;
+        state.techTimeoutsFired = Array.isArray(lastState.techTimeoutsFired)
+            ? [...lastState.techTimeoutsFired]
+            : TECH_TIMEOUT_THRESHOLDS.filter(t => t <= Math.max(state.team1Score, state.team2Score));
+        // The restored set is never the decider (a decider ends the match, with no transition).
+        state.deciderSideSwitched = false;
+    }
     state.matchOver = false;
 
     updateDisplay();

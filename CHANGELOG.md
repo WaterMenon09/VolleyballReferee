@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 
+## v4.30 — 2026-11-16
+
+Undo of the point that ended a set now puts that set back exactly as it was. Since v2.02 it restored the score in the old side order but left the team names in the new one.
+
+### Fixed
+
+- **Undo across a set break scrambled the teams.** After undoing the set-winning point, the scoreboard showed the losing team's name beside the winner's score, and replaying the point recorded the set for the wrong team. Over several sets, earlier sets could end up credited to the wrong team while the set counter disagreed. `undoLastPoint()` now detects the crossing (`snapshot.currentSet !== state.currentSet`) and reverses the set-transition `switchSides()` before restoring the snapshot, so the teams also return to their sides for the restored set. Manual and deciding-set swaps stay in place, as before.
+- **Technical timeouts fired a second time** after undoing back into a finished set — the set's fired list had been reset at the transition and was never restored.
+- **Undo across a set break refunded used timeouts** and reset the first server.
+
+### Internal
+
+- Snapshots gain `team1Timeouts`, `team2Timeouts`, `firstServer` and `techTimeoutsFired`, restored only on a set-boundary crossing (within a set they stay sticky, as before); `swapTeams()` remaps them. `STORAGE_SCHEMA` stays 4 — snapshots saved by older versions restore without error: the fired list is rebuilt from the thresholds the restored lead has passed, but the timeouts and first server they never recorded keep the new set's side-indexed values, so a match in progress across the update and undone across a set break can show those on the other team.
+- Found by the 03-Oct-2026 CLAUDE.md audit, whose "Known limitation" for technical timeouts described the opposite of the real failure; reproduced in a browser before the fix, and covered by eight in-page tests (single and double crossings, a manual swap after the break, match-end undo, rotation tracking, and pre-v4.30 snapshots).
+
 ## v4.29 — 2026-09-02
 
 Release B of the discoverability plan, and the first content this project has ever had. v4.28 shipped the plumbing — a sitemap, a robots.txt, a verified Search Console property — but the plan's own diagnosis opens by saying the real problem is that **there is nothing to rank**: `index.html` carried ~282 words of visible text, all of it UI chrome like "Team 1" and "Start Match". v4.25's homepage fixed that for one URL. This adds six.
