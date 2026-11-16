@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 
+## v4.32 — 2026-11-16
+
+On phones, the six player tiles on the scoreboard court now stay inside their team's card instead of spilling past its edge.
+
+### Fixed
+
+- **Court tiles stay inside the team card on phones.** In portrait at about 470px wide and below, each team card was 74–129px wide, while a row of three fixed 40px tiles needed 130px, so the outer tiles hung over the card edge (by up to 22px at 320px). Tiles are now fluid squares capped at the old 40px: 25px at 320, 26.5px at 375, 29px at 390, and the full 40px from 480. Tablet, desktop and landscape are unchanged.
+- **Later sets no longer squeeze both teams.** The centre column showed one chip per finished set, all on one line, and grew to 199px by the deciding set of a best-of-5, leaving each team card 28px wide at 320px. Set 1's "No sets completed" placeholder did the same at 96px. The chips and the placeholder now wrap at the serve indicator's width, so the centre column is 68px in every set.
+- The substitution badge on a court tile is smaller and sits on the tile's corner, so it no longer covers a three-character jersey number ("100" read as "10").
+
+### Internal
+
+- All changes are in the `≤600px` and `≤360px` blocks of `styles.css`, tagged `court fit`. The `≤360px` block no longer sets a fixed tile size; it trims the scoreboard, gap and card padding so 320px keeps tiles at or above the 24px WCAG 2.5.8 minimum.
+- Verified with per-element bounding rects (the overflow is `visible`, so `scrollWidth` cannot see it) at all seven review viewports plus 480 and 568×320, in sets 1, 2, 3 and 5, with a substituted three-digit jersey walked through every court position.
+
 ## v4.31 — 2026-11-16
 
 Saved teams and rule presets, so setup takes a tap instead of retyping both rosters every match. Either can travel as a one-item share link.

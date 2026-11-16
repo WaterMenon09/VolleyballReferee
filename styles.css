@@ -1684,18 +1684,35 @@ textarea:focus-visible,
 /* ── Responsive — 600px ──────────────────────────────────────────────────── */
 
 @media (max-width: 600px) {
-    /* portrait ≤600px: grid stays 1fr auto 1fr (same 3-col layout, just narrower) */
+    /* portrait ≤600px: grid stays 1fr auto 1fr (same 3-col layout, just narrower).
+       The court grid must fit INSIDE its team card. A phone left each card only 74–129px
+       (28px in a best-of-5 decider — see .sets-score-center), and the old fixed 40px
+       tiles needed 130px for a row of three, so they spilled past the card edge. Every rule tagged "court fit" below buys the court
+       width; the tiles then flex into whatever is left (measured: 25px at 320, 26.5px at
+       375, 29px at 390, the full 40px from 480). */
     .current-set {
-        gap: var(--sp-3);
+        gap: var(--sp-2); /* court fit */
     }
 
     .team {
-        padding: 12px var(--sp-3);
+        padding: 12px var(--sp-2); /* court fit */
     }
 
     .vs-container {
         padding-top: var(--sp-3);
         gap: var(--sp-2);
+    }
+
+    /* court fit: the centre track is `auto`, so it grew to the set chips' max-content —
+       one chip per finished set, all on one line (199px in a best-of-5 decider, leaving
+       each team card 28px at 320px). Capped at the serve indicator's width, the chips
+       stack instead and the centre column stays the same width in every set. */
+    .sets-score-center {
+        max-width: 68px;
+    }
+
+    .no-sets {
+        text-align: center;
     }
 
     /* score inherits clamp — no override needed */
@@ -1711,19 +1728,35 @@ textarea:focus-visible,
     }
 
     .rotation-grid {
-        padding: var(--sp-3) var(--sp-2) var(--sp-2);
+        padding: var(--sp-3) var(--sp-1) var(--sp-1); /* court fit; top keeps the net strip clear */
     }
 
+    /* court fit: fluid squares, never wider than the old fixed 40px. Do not restore a
+       fixed width/min-width here or in the ≤360px block — that is what broke out of the card. */
     .rotation-pos {
-        min-width: 40px;
-        min-height: 40px;
-        width: 40px;
-        height: 40px;
+        flex: 1 1 0;
+        width: auto;
+        min-width: 0;
+        max-width: 40px;
+        height: auto;
+        min-height: 0;
+        aspect-ratio: 1;
         font-size: 0.88rem;
     }
 
     .rotation-row {
-        gap: 5px;
+        gap: var(--sp-1); /* court fit */
+    }
+
+    /* court fit: on a fluid tile the 16px badge sat on top of the jersey number ("100"
+       read as "10"). Smaller, and pushed out onto the corner, it clears the digits; the
+       card's padding still contains it (re-measure if either changes). */
+    .rotation-pos .sub-indicator {
+        width: 12px;
+        height: 12px;
+        font-size: 0.5rem;
+        bottom: -4px;
+        right: -4px;
     }
 
     .timeout-container {
@@ -1852,11 +1885,24 @@ textarea:focus-visible,
 @media (max-width: 360px) {
     /* score inherits clamp — no override needed */
 
+    /* court fit (see the ≤600px block): the 320px phone needs every pixel to keep the
+       tiles at or above WCAG 2.5.8's 24px minimum target. */
+    .scoreboard {
+        padding-left: var(--sp-1);
+        padding-right: var(--sp-1);
+    }
+
+    .current-set {
+        gap: var(--sp-1);
+    }
+
+    .team {
+        padding-left: var(--sp-1);
+        padding-right: var(--sp-1);
+    }
+
+    /* Size comes from the fluid ≤600px rule; only the type shrinks here. */
     .rotation-pos {
-        min-width: 36px;
-        min-height: 36px;
-        width: 36px;
-        height: 36px;
         font-size: 0.8rem;
     }
 
