@@ -14,7 +14,7 @@ const state = {
     // v4.21 (Tasks 1 + 10): per-set substitution pairing log, keyed by PLAYER IDENTITY —
     // never by court position, because rotateTeam() remaps position keys on every side-out.
     // One record per starter<->substitute pair: { starter, sub, returned }. Enforces FIVB
-    // 15.6.2 / 15.6.3 and doubles as the per-set substitution counter (see subEntriesUsed).
+    // 15.6.1 / 15.6.2 and doubles as the per-set substitution counter (see subEntriesUsed).
     // Libero replacements are NOT substitutions (FIVB 19) and never appear here.
     team1SubPairs: [],
     team2SubPairs: [],
@@ -49,7 +49,11 @@ const state = {
     currentSetStartedAt: null,
     matchDurationSec: null,
     rules: null,
-    techTimeoutsFired: []
+    techTimeoutsFired: [],
+    // v4.33: every match action, in order (see logEvent). `partial` marks a match that started
+    // on an older version, so its log has no beginning.
+    log: [],
+    partial: false
 };
 
 const rotationSetupState = {
@@ -98,8 +102,9 @@ const SETTINGS_RANGES = {
 // Numeric settings for which an EMPTY field is a real value (null), not invalid input.
 // onSettingChange() would otherwise hit parseInt('') -> NaN and revert the field.
 const NULLABLE_SETTINGS = new Set(['substitutionsPerSet']);
-const TECH_TIMEOUT_DURATION = 60;        // seconds, fixed per FIVB rules
-const TECH_TIMEOUT_THRESHOLDS = [8, 16]; // leading-score thresholds, fixed per FIVB rules
+// Competition convention, not a rule: the FIVB 2025-2028 rulebook has no technical timeouts.
+const TECH_TIMEOUT_DURATION = 60;        // seconds, fixed
+const TECH_TIMEOUT_THRESHOLDS = [8, 16]; // leading-score thresholds, fixed
 
 let settings = { ...DEFAULT_SETTINGS };
 
@@ -116,7 +121,7 @@ let _dndInitialized = false;
 let _restoredRotationSetup = null;
 
 const STORAGE_KEY = 'vb-match-state';
-const STORAGE_SCHEMA = 4;
+const STORAGE_SCHEMA = 5;
 const HISTORY_KEY = 'vb-match-history';
 const HISTORY_MAX = 50;
 
@@ -131,7 +136,7 @@ const TEAM_PLAYERS_MAX = 30;
 const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
 const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
 
-const APP_VERSION = 'v4.32';
+const APP_VERSION = 'v4.33';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -139,6 +144,20 @@ const APP_VERSION = 'v4.32';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v4.33',
+        date: 'Dec 26, 2026',
+        changes: [
+            'Undo now takes back whatever you did last, not only points: a timeout, a substitution, a libero swap or a serve change. You can also undo from the set break and from the final result, so a mis-tapped set or match point is no longer stuck.',
+            'The first serve now alternates between sets, as the rules require. Before, the same team was set to serve first in every set. A deciding set reminds you to hold a new coin toss.',
+            'If the app closes or reloads during a set break, it asks for the new lineups again. Before, it could put one team\'s players on the other team\'s court. The lineup screen also shows each team in its own colour in every set.',
+            'Starting a match with only a team\'s name no longer erases the players you saved for that team.',
+            'The app opens within a few seconds on weak Wi-Fi, and updates always arrive.',
+            'You can set lineups and make substitutions with a keyboard or a screen reader. A libero can also be captain.',
+            'Rule numbers shown for substitutions and the libero now match the FIVB 2025-2028 rulebook.',
+            'If your phone runs out of storage and a match can\'t be saved, the app now tells you.'
+        ]
+    },
     {
         version: 'v4.32',
         date: 'Nov 16, 2026',
@@ -842,11 +861,16 @@ function onSettingChange(input) {
     track('settings_changed', { setting: key, value: String(settings[key]) });
 }
 
+let _saveWarned = false; // once per page load: saveState() runs on every tap
 function saveState() {
     try {
         const payload = { _schema: STORAGE_SCHEMA, state, rotationSetup: { ...rotationSetupState } };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch (_) {}
+    } catch (_) {
+        if (_saveWarned) return;
+        _saveWarned = true;
+        showNotice('Match can’t be saved: storage full or blocked. Keep the app open.');
+    }
 }
 
 // Extension point for schema upgrades. Add a case per version step.
@@ -882,6 +906,41 @@ function migrate(saved, fromVersion) {
             snap.currentSetStartedAt = null;
         });
         return { _schema: 4, state: st, rotationSetup: saved.rotationSetup || null };
+    }
+    if (fromVersion === 4) {
+        // v4.33: undo steps hold list lengths instead of copies of the lists, and undo restores
+        // every field they hold. Up to v4.32 a timeout was not an undo step, so a step from the
+        // current set takes the live per-set values: undoing an old point must not refund one.
+        const st = saved.state || {};
+        (Array.isArray(st.pointHistory) ? st.pointHistory : []).forEach(snap => {
+            snap.nSets = (snap.setHistory || []).length;
+            snap.nPts = (snap.currentSetPoints || []).length;
+            snap.nLog = 0;
+            delete snap.setHistory;
+            delete snap.currentSetPoints;
+            const live = snap.currentSet === st.currentSet;
+            if (live || typeof snap.team1Timeouts !== 'number') { // absent before v4.30
+                snap.team1Timeouts = st.team1Timeouts;
+                snap.team2Timeouts = st.team2Timeouts;
+                snap.firstServer = st.firstServer;
+            }
+            if (live) snap.techTimeoutsFired = [...(st.techTimeoutsFired || [])];
+            else if (!Array.isArray(snap.techTimeoutsFired)) {
+                snap.techTimeoutsFired = TECH_TIMEOUT_THRESHOLDS.filter(t => t <= Math.max(snap.team1Score, snap.team2Score));
+            }
+        });
+        // v4.32 changed the names' sides at a set break but left both lineups where they were. Up to
+        // the first action of a set, a confirmed lineup still equals the starting one: if not, this
+        // was saved in the break. Blank them, and restore asks for lineups.
+        if (st.hasRotation && st.currentSet > 1 && !(st.currentSetPoints || []).length
+                && [1, 2].every(n => !Object.keys(st[`team${n}Subs`] || {}).length)
+                && [1, 2].some(n => String(st[`team${n}Rotation`]) !== String(st[`lastStartingRotation${n}`]))) {
+            st.team1Rotation = [];
+            st.team2Rotation = [];
+        }
+        st.log = [];
+        st.partial = true;
+        return { _schema: 5, state: st, rotationSetup: saved.rotationSetup || null };
     }
     return null;
 }
@@ -931,6 +990,8 @@ function initDragAndDrop() {
     let dragTeam = null;
     let dragFromPos = null;
     let didMove = false;
+    let startX = 0;
+    let startY = 0;
     let activePointerId = null;
     let suppressNextClick = false;
 
@@ -995,6 +1056,8 @@ function initDragAndDrop() {
         dragTeam = team;
         dragFromPos = fromPos;
         didMove = false;
+        startX = e.clientX;
+        startY = e.clientY;
         activePointerId = e.pointerId;
         src.setPointerCapture(e.pointerId);
         createGhost(src);
@@ -1005,6 +1068,8 @@ function initDragAndDrop() {
 
     container.addEventListener('pointermove', e => {
         if (!dragSource || e.pointerId !== activePointerId) return;
+        // A click or tap is never perfectly still. Under 8px it is not a drag yet.
+        if (!didMove && Math.hypot(e.clientX - startX, e.clientY - startY) < 8) return;
         didMove = true;
         moveGhost(e.clientX, e.clientY);
 
@@ -1070,7 +1135,7 @@ function initDragAndDrop() {
     container.addEventListener('click', e => {
         if (!suppressNextClick) return;
         suppressNextClick = false;
-        if (e.target.closest('.rotation-setup-pos, .available-player')) {
+        if (e.detail && e.target.closest('.rotation-setup-pos, .available-player')) { // detail 0: a key press
             e.stopPropagation();
         }
     }, true);
@@ -1098,6 +1163,14 @@ function applyTeamColors(c1, c2) {
         const same = c1.toLowerCase() === c2.toLowerCase();
         clash.classList.toggle('hidden', !same);
         if (same && wasHidden) announce(clash.textContent);
+    }
+}
+
+// #rotation1/#rotation2 are panels INSIDE #scoreboard, not screens: showScreen() never touches them.
+function showScoreboard() {
+    showScreen('scoreboard');
+    for (const id of ['rotation1', 'rotation2']) {
+        document.getElementById(id).classList.toggle('hidden', !state.hasRotation);
     }
 }
 
@@ -1136,20 +1209,14 @@ function restoreSavedMatch() {
         showRotationSetup();
         return true;
     } else if (state.hasRotation && state.team1Rotation.length === 6) {
-        showScreen('scoreboard');
-        // #rotation1/#rotation2 are panels INSIDE #scoreboard, not screens. showScreen() must
-        // never touch them; they stay here, after it.
-        document.getElementById('rotation1').classList.remove('hidden');
-        document.getElementById('rotation2').classList.remove('hidden');
+        showScoreboard();
         updateDisplay();
         onScoreboard = true;
     } else if (state.hasRotation) {
         _restoredRotationSetup = savedRS || null;
         showNewSetRotationSetup();
     } else {
-        showScreen('scoreboard');
-        document.getElementById('rotation1').classList.add('hidden');
-        document.getElementById('rotation2').classList.add('hidden');
+        showScoreboard();
         updateDisplay();
         onScoreboard = true;
     }
@@ -1210,7 +1277,15 @@ function init() {
     document.getElementById('startMatch').addEventListener('click', startMatch);
     document.getElementById('shareResult').addEventListener('click', shareResult);
     document.getElementById('playAgain').addEventListener('click', resetToSetup);
-    document.getElementById('undoPoint').addEventListener('click', undoLastPoint);
+    document.getElementById('undoPoint').addEventListener('click', undoLastAction);
+    // `?.`: for up to 10 minutes after a deploy, a browser can pair this file with the previous index.html.
+    // Hidden in the markup: for one load after an update, the new page can run with the previous
+    // app.js, which would show these and do nothing.
+    [['undoMatchPoint', undoLastAction], ['undoSetPoint', undoFromSetBreak]].forEach(([id, fn]) => {
+        const btn = document.getElementById(id);
+        btn?.addEventListener('click', fn);
+        btn?.classList.remove('hidden');
+    });
     document.getElementById('historyBtn').addEventListener('click', () => { track('history_open'); showHistoryModal(); });
     document.getElementById('closeHistory').addEventListener('click', closeHistoryModal);
     document.getElementById('historyModal').addEventListener('click', e => {
@@ -1262,10 +1337,11 @@ function init() {
     });
 
     document.getElementById('serveIndicator').addEventListener('click', toggleService);
-    document.getElementById('serveIndicator').addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+    // Undo, swap, serve and the court tiles are divs with role="button": give them a button's keys.
+    document.addEventListener('keydown', e => {
+        if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && e.target.matches?.('[role="button"]')) {
             e.preventDefault();
-            toggleService();
+            e.target.click();
         }
     });
     document.getElementById('swapTeams').addEventListener('click', () => { track('swap_teams_manual', { set: state.currentSet }); swapTeams(); });
@@ -1300,11 +1376,10 @@ function init() {
             if (!prev || prev.length < 6) return;
             const target = team === 1 ? rotationSetupState.team1Rotation : rotationSetupState.team2Rotation;
             for (let i = 0; i < 6; i++) target[i + 1] = prev[i];
-            updateAvailablePlayers(team);
-            updateRotationSetupDisplay();
             rotationSetupState.selectedPosition = null;
             rotationSetupState.selectedTeam = null;
-            document.querySelectorAll('.rotation-setup-pos').forEach(p => p.classList.remove('selected'));
+            updateAvailablePlayers(team);
+            updateRotationSetupDisplay();
             saveState();
             track('use_prev_rotation', { team, set: state.currentSet });
         });
@@ -1609,7 +1684,7 @@ function initHomeReveals() {
 // paused on the way to any other screen so its timers never run behind the scoreboard.
 /*!
  * home-demo.js — SpikeSheet self-playing scoreboard demo (isolated widget)
- * Public API: window.homeDemo = { init(rootEl), start(), pause(), destroy(), isPlaying() }
+ * Public API: window.homeDemo = { init(rootEl), start(), pause() }
  * Never touches the host app's shared game object, never calls any of its
  * render/persistence/analytics functions, never reads/writes browser storage.
  * Every class here is prefixed `demo-`; it renders only inside init()'s root.
@@ -1700,7 +1775,7 @@ function initHomeReveals() {
   }
 
   function homeDemo() {
-    var root = null, els = {}, initialized = false, destroyed = false;
+    var root = null, els = {}, initialized = false;
     var timerId = null, beatIndex = 0, runtime = null;
     var rendered = { score1: null, score2: null, serve: null, chip: null, label: null };
     var intentPlaying = false, offscreen = true, tabHidden = false, reducedMotion = false;
@@ -1856,7 +1931,6 @@ function initHomeReveals() {
     function init(rootEl) {
       if (initialized || !rootEl || rootEl.nodeType !== 1) return;
       initialized = true;
-      destroyed = false;
       root = rootEl;
       buildDom(root);
 
@@ -1886,38 +1960,20 @@ function initHomeReveals() {
     }
 
     function start() {
-      if (!initialized || destroyed) return;
+      if (!initialized) return;
       intentPlaying = true;
       if (!reducedMotion && !isAutoSuspended() && timerId === null) schedule(0);
       updateToggleUi();
     }
 
     function pause() {
-      if (!initialized || destroyed) return;
+      if (!initialized) return;
       intentPlaying = false;
       clearTimer();
       updateToggleUi();
     }
 
-    function isPlaying() { return initialized && !destroyed && effectivePlaying(); }
-
-    function destroy() {
-      if (!initialized || destroyed) return;
-      destroyed = true;
-      clearTimer();
-      if (io) { io.disconnect(); io = null; }
-      global.document.removeEventListener('visibilitychange', onVisibility);
-      if (mql) {
-        if (mql.removeEventListener) mql.removeEventListener('change', onReducedMotionChange);
-        else if (mql.removeListener) mql.removeListener(onReducedMotionChange);
-      }
-      if (els.toggle) els.toggle.removeEventListener('click', onToggleClick);
-      if (root) root.innerHTML = '';
-      els = {};
-      initialized = false;
-    }
-
-    return { init: init, start: start, pause: pause, destroy: destroy, isPlaying: isPlaying };
+    return { init: init, start: start, pause: pause };
   }
 
   global.homeDemo = homeDemo();
@@ -1934,7 +1990,9 @@ function toggleService() {
 }
 
 function performServiceSwitch() {
+    pushSnapshot();
     state.serving = state.serving === 1 ? 2 : 1;
+    logEvent('serve', state.serving);
     if (state.currentSetPoints.length === 0) {
         state.firstServer = state.serving;
     }
@@ -1990,15 +2048,13 @@ function rotateTeam(team) {
 }
 
 function useTimeout(team) {
-    if (team === 1 && state.team1Timeouts > 0) {
-        state.team1Timeouts--;
-        track('timeout_used', { team: 1, set: state.currentSet });
-        showTimeoutModal({ title: `${state.team1Name} Timeout`, durationSec: getRules().timeoutDuration });
-    } else if (team === 2 && state.team2Timeouts > 0) {
-        state.team2Timeouts--;
-        track('timeout_used', { team: 2, set: state.currentSet });
-        showTimeoutModal({ title: `${state.team2Name} Timeout`, durationSec: getRules().timeoutDuration });
-    }
+    const key = team === 1 ? 'team1Timeouts' : 'team2Timeouts';
+    if (state[key] <= 0) return;
+    pushSnapshot();
+    state[key]--;
+    logEvent('to', team);
+    track('timeout_used', { team, set: state.currentSet });
+    showTimeoutModal({ title: `${team === 1 ? state.team1Name : state.team2Name} Timeout`, durationSec: getRules().timeoutDuration });
     updateDisplay();
 }
 
@@ -2058,6 +2114,7 @@ function showSetBreakModal(setNumber) {
     const titleDisplay = document.getElementById('setBreakTitle');
 
     titleDisplay.textContent = `Set ${setNumber - 1} Complete - Break Time`;
+    document.getElementById('setBreakToss')?.classList.toggle('hidden', !isDeciderSet());
     
     // Hide the scoreboard behind the modal. DELIBERATE OMISSION from the showScreen() refactor
     // — do NOT "complete" it into a showScreen() call. There is no target screen: while
@@ -2094,6 +2151,16 @@ function showSetBreakModal(setNumber) {
     }, updateInterval);
 }
 
+// A mis-tapped set point: back to the scoreboard without entering the next set's lineups first.
+// Hides the modal directly, because closeSetBreakModal() would open the lineup screen.
+function undoFromSetBreak() {
+    stopRepeatingVibration();
+    clearInterval(setBreakInterval);
+    setBreakInterval = null;
+    document.getElementById('setBreakModal').classList.add('hidden');
+    undoLastAction();
+}
+
 function closeSetBreakModal() {
     stopRepeatingVibration();
     const modal = document.getElementById('setBreakModal');
@@ -2128,10 +2195,10 @@ function handleGamePositionClick(e) {
     showSubModal(team, position);
 }
 
-// ── Substitution rules (FIVB 15.6.1 / 15.6.2 / 15.6.3) — v4.21 ────────────────────────
-// 15.6.2  A starter may leave the game only once per set and re-enter only once per set,
+// ── Substitution rules (FIVB 15.1 / 15.6.1 / 15.6.2) — v4.21 ────────────────────────
+// 15.6.1  A starter may leave the game only once per set and re-enter only once per set,
 //         and only into their previous position in the line-up.
-// 15.6.3  A substitute may enter only once per set in place of a starter, and may only be
+// 15.6.2  A substitute may enter only once per set in place of a starter, and may only be
 //         replaced by that same starter.
 // Together these lock a starter and their substitute into a pair for the rest of the set,
 // which is exactly what state.team{1,2}SubPairs records. Enforcement is by PAIR IDENTITY,
@@ -2146,7 +2213,7 @@ function subPairs(team) {
     return state[key];
 }
 
-// Court ENTRIES used this set — FIVB 15.6.1 counts entries onto the court, not pairs, so a
+// Court ENTRIES used this set — FIVB 15.1 limits entries onto the court, not pairs, so a
 // starter going out and coming back consumes two of the allowance. Derived, never stored:
 // one structure, two readers (the pair lock above and the cap below).
 function subEntriesUsed(team) {
@@ -2163,7 +2230,7 @@ function subCapBlockReason(team) {
     if (subEntriesUsed(team) < cap) return null;
     return cap === 0
         ? 'No substitutions are permitted under this match’s rules.'
-        : `Substitution limit reached — ${cap} per team per set (FIVB 15.6.1).`;
+        : `Substitution limit reached — ${cap} per team per set (FIVB 15.1).`;
 }
 
 // Why this substitution is illegal, or null if it is legal. Player numbers are strings
@@ -2185,29 +2252,29 @@ function substitutionBlockReason(team, rotationIndex, newPlayer) {
 
     const openForCurrent = pairs.find(p => p.sub === current && !p.returned);
     if (openForCurrent) {
-        // The player on court came on as a substitute (FIVB 15.6.3): only the starter they
+        // The player on court came on as a substitute (FIVB 15.6.2): only the starter they
         // replaced may replace them.
         if (incoming !== openForCurrent.starter) {
-            return `#${current} came on for #${openForCurrent.starter} and can only be replaced by #${openForCurrent.starter} (FIVB 15.6.3).`;
+            return `#${current} came on for #${openForCurrent.starter} and can only be replaced by #${openForCurrent.starter} (FIVB 15.6.2).`;
         }
         return subCapBlockReason(team); // legal pairing — only the cap can still stop it
     }
 
     // From here, `incoming` would be entering as a substitute for `current`.
     if (pairs.some(p => p.sub === incoming)) {
-        return `#${incoming} has already been substituted on in this set and cannot enter again (FIVB 15.6.3).`;
+        return `#${incoming} has already been substituted on in this set and cannot enter again (FIVB 15.6.2).`;
     }
     const openForIncoming = pairs.find(p => p.starter === incoming && !p.returned);
     if (openForIncoming) {
-        return `#${incoming} started this set and can only return in place of #${openForIncoming.sub} (FIVB 15.6.2).`;
+        return `#${incoming} started this set and can only return in place of #${openForIncoming.sub} (FIVB 15.6.1).`;
     }
     if (pairs.some(p => p.starter === incoming)) {
         // Left and returned already, so no entries remain. Not reachable while they are on
         // court (and they would be), but fail closed rather than trust the caller.
-        return `#${incoming} has already used their re-entry in this set (FIVB 15.6.2).`;
+        return `#${incoming} has already used their re-entry in this set (FIVB 15.6.1).`;
     }
     if (pairs.some(p => p.starter === current)) {
-        return `#${current} has already been substituted once in this set and cannot leave again (FIVB 15.6.2).`;
+        return `#${current} has already been substituted once in this set and cannot leave again (FIVB 15.6.1).`;
     }
     return subCapBlockReason(team);
 }
@@ -2245,7 +2312,7 @@ function isLiberoReturn(team, rotationIndex, newPlayer) {
 //
 // This is a rule gate, not bookkeeping. Allowing it filed a pair of {starter: <libero>, sub: B},
 // because recordSubstitution() reads the slot's current occupant as the starter. That pair then
-// matched FIVB 15.6.3 against the covered player forever after: they could never come back on,
+// matched FIVB 15.6.2 against the covered player forever after: they could never come back on,
 // and the refusal quoted the LIBERO's number at the scorer. It also burned a cap entry.
 function liberoSlotBlockReason(team, rotationIndex, newPlayer) {
     const rotation = team === 1 ? state.team1Rotation : state.team2Rotation;
@@ -2270,10 +2337,8 @@ function showSubModal(team, position) {
     const players = team === 1 ? state.team1Players : state.team2Players;
     const libero = team === 1 ? state.team1Libero : state.team2Libero;
     const subs = team === 1 ? state.team1Subs : state.team2Subs;
-    const liberoIn = team === 1 ? state.team1LiberoIn : state.team2LiberoIn;
 
-    const positionMap = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5 };
-    const rotationIndex = positionMap[position];
+    const rotationIndex = position - 1;
     const currentPlayer = rotation[rotationIndex];
 
     const isBackRow = [1, 5, 6].includes(position);
@@ -2296,8 +2361,11 @@ function showSubModal(team, position) {
     };
 
     const makeSubEl = (player, classes, attrs = {}) => {
-        const el = document.createElement('div');
+        const el = document.createElement('button');
+        el.type = 'button';
         el.className = ['sub-option', ...classes].join(' ');
+        // Not `disabled`: the reason in `title` must stay reachable with the keyboard.
+        if (classes.includes('disabled')) el.setAttribute('aria-disabled', 'true');
         el.dataset.player = player;
         el.textContent = player;
         Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
@@ -2309,7 +2377,7 @@ function showSubModal(team, position) {
     if (subs[rotationIndex] && currentPlayer !== subs[rotationIndex].original) {
         const original = subs[rotationIndex].original;
         // A libero going back off is not a substitution, so it is never rule- or cap-checked.
-        // A starter returning IS an entry (FIVB 15.6.1) and can be blocked by the cap.
+        // A starter returning IS an entry (FIVB 15.1) and can be blocked by the cap.
         const reason = isLiberoReturn(team, rotationIndex, original)
             ? null
             : substitutionBlockReason(team, rotationIndex, original);
@@ -2325,10 +2393,10 @@ function showSubModal(team, position) {
         const teamIsServing = state.serving === team;
         if (isBackRow && !(position === 1 && teamIsServing)) {
             // Back-row spot the libero may occupy. Position 1 is allowed while receiving;
-            // only barred when this team is serving (the libero cannot serve, FIVB 19.3.2.5).
+            // only barred when this team is serving (the libero cannot serve, FIVB 19.3.1.3).
             fragment.appendChild(makeSubEl(libero, ['libero'], { 'data-is-libero': 'true', title: 'Libero' }));
         } else if (position === 1) {
-            fragment.appendChild(makeSubEl(libero, ['libero', 'disabled'], { title: 'Libero cannot serve (FIVB rule 19.3.2.5)' }));
+            fragment.appendChild(makeSubEl(libero, ['libero', 'disabled'], { title: 'Libero cannot serve (FIVB rule 19.3.1.3)' }));
         } else {
             fragment.appendChild(makeSubEl(libero, ['libero', 'disabled'], { title: 'Libero can only sub in back row' }));
         }
@@ -2340,7 +2408,7 @@ function showSubModal(team, position) {
         if (player === libero) return;
         if (subs[rotationIndex] && player === subs[rotationIndex].original) return;
 
-        // v4.21: FIVB 15.6.2 / 15.6.3 pair lock + the per-set substitution cap.
+        // v4.21: FIVB 15.6.1 / 15.6.2 pair lock + the per-set substitution cap.
         const reason = substitutionBlockReason(team, rotationIndex, player);
         if (reason) {
             noteLockReason(reason);
@@ -2403,20 +2471,32 @@ function handleSubSelect(e) {
     closeSubModal();
 }
 
+// A libero may cover a substitute: when they leave, the substitution underneath is still on.
+function endReplacement(subs, index) {
+    if (subs[index].under) subs[index] = subs[index].under;
+    else delete subs[index];
+}
+
 function makeSubstitution(team, position, newPlayer, isLibero) {
     const rotation = team === 1 ? state.team1Rotation : state.team2Rotation;
     const subs = team === 1 ? state.team1Subs : state.team2Subs;
 
-    const positionMap = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5 };
-    const rotationIndex = positionMap[position];
+    const rotationIndex = position - 1;
     const currentPlayer = rotation[rotationIndex];
+
+    // The libero cannot serve (FIVB 19.3.1.3). Reject only when index 0 is the live server (this
+    // team is serving). While receiving, position 1 is a legal back-row spot: the side-out
+    // rotation carries the libero off it before this team ever serves. The UI gates it too.
+    if (isLibero && rotationIndex === 0 && state.serving === team) return;
+    // Read before anything changes: afterwards the slot no longer holds the libero.
+    const liberoMove = isLibero || isLiberoReturn(team, rotationIndex, newPlayer);
 
     // v4.21 Tasks 1 + 10 — defence in depth; showSubModal() already gates the UI.
     // Deliberately scoped to real substitutions: `isLibero` covers the libero coming ON, and
     // isLiberoReturn() covers the libero going back OFF (which arrives here with isLibero
     // false, via the "Return original player" chip). Neither is a substitution under FIVB 19,
     // so neither is rule-checked, recorded, or counted against the cap.
-    if (!isLibero && !isLiberoReturn(team, rotationIndex, newPlayer)) {
+    if (!liberoMove) {
         if (String(newPlayer) === String(currentPlayer)) return; // no-op
         const blocked = substitutionBlockReason(team, rotationIndex, newPlayer);
         if (blocked) {
@@ -2428,28 +2508,23 @@ function makeSubstitution(team, position, newPlayer, isLibero) {
         // would duplicate them when that libero is evicted.
         const occupied = Object.entries(subs).find(([idx, sub]) => String(sub.original) === String(newPlayer));
         if (occupied && parseInt(occupied[0]) !== rotationIndex) return;
-
-        recordSubstitution(team, rotationIndex, newPlayer);
     }
+
+    // After every guard, before any change: a refused action must not leave an undo step.
+    pushSnapshot();
+    if (!liberoMove) recordSubstitution(team, rotationIndex, newPlayer);
 
     let subType;
     if (isLibero) {
-        // FIVB rule 19.3.2.5: the libero cannot serve. Reject only when index 0 is
-        // the live server (this team is serving). While receiving, position 1 is a
-        // legal back-row spot — the side-out rotation will carry the libero off it
-        // before this team ever serves. This is defence-in-depth; the UI gates it too.
-        if (rotationIndex === 0 && state.serving === team) {
-            return;
-        }
         if (team === 1) {
             state.team1LiberoIn = rotationIndex;
         } else {
             state.team2LiberoIn = rotationIndex;
         }
-        subs[rotationIndex] = { original: currentPlayer, liberoFor: currentPlayer };
+        subs[rotationIndex] = { original: currentPlayer, under: subs[rotationIndex] };
         subType = 'libero';
     } else if (subs[rotationIndex] && subs[rotationIndex].original === newPlayer) {
-        delete subs[rotationIndex];
+        endReplacement(subs, rotationIndex);
         if (team === 1 && state.team1LiberoIn === rotationIndex) {
             state.team1LiberoIn = null;
         } else if (team === 2 && state.team2LiberoIn === rotationIndex) {
@@ -2464,17 +2539,14 @@ function makeSubstitution(team, position, newPlayer, isLibero) {
     }
 
     rotation[rotationIndex] = newPlayer;
+    logEvent(liberoMove ? 'lib' : 'sub', team, { in: newPlayer, out: currentPlayer });
     track('substitution', { team, type: subType, set: state.currentSet });
     updateDisplay();
 }
 
 function showReturnToSetupModal() {
     const summary = document.getElementById('returnToSetupScoreSummary');
-    const cssStyle = getComputedStyle(document.documentElement);
-    const colorA = cssStyle.getPropertyValue('--team1-color').trim();
-    const colorB = cssStyle.getPropertyValue('--team2-color').trim();
-    const team1Color = state.team1OriginalId === 'A' ? colorA : colorB;
-    const team2Color = state.team2OriginalId === 'A' ? colorA : colorB;
+    const { team1Color, team2Color } = sideColors();
 
     let rows = '';
     state.setHistory.forEach((s, i) => {
@@ -2610,12 +2682,11 @@ function checkLiberoFrontRow(team) {
 
     if (!libero || liberoIn === null) return;
 
-    const frontRowIndices = [2, 3, 4].map(p => ({ 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5 })[p]);
-
-    frontRowIndices.forEach(idx => {
+    [1, 2, 3].forEach(idx => { // positions 2-4
         if (rotation[idx] === libero && subs[idx]) {
             rotation[idx] = subs[idx].original;
-            delete subs[idx];
+            logEvent('lib', team, { in: subs[idx].original, out: libero });
+            endReplacement(subs, idx);
             if (team === 1) {
                 state.team1LiberoIn = null;
             } else {
@@ -2625,7 +2696,7 @@ function checkLiberoFrontRow(team) {
     });
 }
 
-// FIVB rule 19.3.2.5: the libero cannot serve. Position 1 (array index 0) is the
+// FIVB rule 19.3.1.3: the libero cannot serve. Position 1 (array index 0) is the
 // server, which is technically a back-row spot so checkLiberoFrontRow does not
 // cover it. If a rotation brings the libero into index 0, force them out and
 // restore the original player they replaced.
@@ -2639,7 +2710,8 @@ function checkLiberoAtServer(team) {
 
     if (rotation[0] === libero && subs[0]) {
         rotation[0] = subs[0].original;
-        delete subs[0];
+        logEvent('lib', team, { in: subs[0].original, out: libero });
+        endReplacement(subs, 0);
         if (team === 1) {
             state.team1LiberoIn = null;
         } else {
@@ -2672,20 +2744,14 @@ function switchSides() {
 }
 
 function swapTeams() {
-    [state.team1Name, state.team2Name] = [state.team2Name, state.team1Name];
+    switchSides();
     [state.team1Score, state.team2Score] = [state.team2Score, state.team1Score];
-    [state.team1Sets, state.team2Sets] = [state.team2Sets, state.team1Sets];
     [state.team1Timeouts, state.team2Timeouts] = [state.team2Timeouts, state.team1Timeouts];
-    [state.team1Players, state.team2Players] = [state.team2Players, state.team1Players];
-    [state.team1Captain, state.team2Captain] = [state.team2Captain, state.team1Captain];
-    [state.team1Libero, state.team2Libero] = [state.team2Libero, state.team1Libero];
     [state.team1Rotation, state.team2Rotation] = [state.team2Rotation, state.team1Rotation];
     [state.team1Subs, state.team2Subs] = [state.team2Subs, state.team1Subs];
     // v4.21: the pair log is team-specific (unlike techTimeoutsFired), so it must swap.
     [state.team1SubPairs, state.team2SubPairs] = [subPairs(2), subPairs(1)];
     [state.team1LiberoIn, state.team2LiberoIn] = [state.team2LiberoIn, state.team1LiberoIn];
-    [state.team1OriginalId, state.team2OriginalId] = [state.team2OriginalId, state.team1OriginalId];
-    [state.lastStartingRotation1, state.lastStartingRotation2] = [state.lastStartingRotation2, state.lastStartingRotation1];
 
     state.serving = state.serving === 1 ? 2 : 1;
     state.firstServer = state.firstServer === 1 ? 2 : 1;
@@ -2695,19 +2761,6 @@ function swapTeams() {
         team: point.team === 1 ? 2 : 1,
         team1Score: point.team2Score,
         team2Score: point.team1Score
-    }));
-
-    state.setHistory = state.setHistory.map(set => ({
-        ...set,
-        winner: set.winner === 1 ? 2 : 1,
-        team1Score: set.team2Score,
-        team2Score: set.team1Score,
-        points: (set.points || []).map(p => ({
-            ...p,
-            team: p.team === 1 ? 2 : 1,
-            team1Score: p.team2Score,
-            team2Score: p.team1Score
-        }))
     }));
 
     state.pointHistory = state.pointHistory.map(snap => ({
@@ -2727,29 +2780,11 @@ function swapTeams() {
         team2SubPairs: snap.team1SubPairs,
         team1LiberoIn: snap.team2LiberoIn,
         team2LiberoIn: snap.team1LiberoIn,
-        // v4.30: team-specific, so they swap. techTimeoutsFired is team-neutral and rides the
-        // `...snap` spread. A pre-v4.30 snapshot has none of these; undefined swaps harmlessly.
+        // Team-specific, so they swap. techTimeoutsFired and the list lengths are team-neutral
+        // and ride the `...snap` spread.
         team1Timeouts: snap.team2Timeouts,
         team2Timeouts: snap.team1Timeouts,
-        firstServer: snap.firstServer === 1 ? 2 : snap.firstServer === 2 ? 1 : snap.firstServer,
-        currentSetPoints: snap.currentSetPoints.map(p => ({
-            ...p,
-            team: p.team === 1 ? 2 : 1,
-            team1Score: p.team2Score,
-            team2Score: p.team1Score
-        })),
-        setHistory: snap.setHistory.map(s => ({
-            ...s,
-            winner: s.winner === 1 ? 2 : 1,
-            team1Score: s.team2Score,
-            team2Score: s.team1Score,
-            points: (s.points || []).map(p => ({
-                ...p,
-                team: p.team === 1 ? 2 : 1,
-                team1Score: p.team2Score,
-                team2Score: p.team1Score
-            }))
-        }))
+        firstServer: snap.firstServer === 1 ? 2 : 1
     }));
 
     updateDisplay();
@@ -2766,15 +2801,11 @@ function maybeTriggerDeciderSwitch() {
 
 function showDeciderSwitchModal() {
     const scoreEl = document.getElementById('deciderSwitchScore');
-    const cs = getComputedStyle(document.documentElement);
-    const colorA = cs.getPropertyValue('--team1-color').trim();
-    const colorB = cs.getPropertyValue('--team2-color').trim();
-    const t1Color = state.team1OriginalId === 'A' ? colorA : colorB;
-    const t2Color = state.team2OriginalId === 'A' ? colorA : colorB;
+    const { team1Color, team2Color } = sideColors();
     scoreEl.innerHTML =
-        `<span style="color:${t1Color}">${escapeHtml(state.team1Name)} ${state.team1Score}</span>` +
+        `<span style="color:${team1Color}">${escapeHtml(state.team1Name)} ${state.team1Score}</span>` +
         ` <span class="decider-switch-sep">·</span> ` +
-        `<span style="color:${t2Color}">${escapeHtml(state.team2Name)} ${state.team2Score}</span>`;
+        `<span style="color:${team2Color}">${escapeHtml(state.team2Name)} ${state.team2Score}</span>`;
     vibrateDevice([300, 100, 300, 100, 500]);
     document.getElementById('deciderSwitchModal').classList.remove('hidden');
 }
@@ -2787,7 +2818,10 @@ function maybeTriggerTechnicalTimeout() {
     for (const threshold of TECH_TIMEOUT_THRESHOLDS) {
         if (threshold >= rules.regularSetPoints) continue;        // degenerate-config guard
         if (leadScore >= threshold && !state.techTimeoutsFired.includes(threshold)) {
-            state.techTimeoutsFired.push(threshold);              // mark BEFORE showing (sticky)
+            // No undo step of its own: it belongs to the point that caused it. With one, undoing
+            // it would re-arm the threshold while the score stayed at 8.
+            state.techTimeoutsFired.push(threshold);              // mark BEFORE showing
+            logEvent('tto', null);
             track('technical_timeout', { set: state.currentSet, threshold,
                 t1_score: state.team1Score, t2_score: state.team2Score });
             vibrateDevice([250]);
@@ -2803,6 +2837,7 @@ function closeDeciderSwitchModal() {
     const modal = document.getElementById('deciderSwitchModal');
     if (modal.classList.contains('hidden')) return;
     state.deciderSideSwitched = true;
+    logEvent('sides', null);
     modal.classList.add('hidden');
     track('decider_side_switch', {
         t1_score: state.team1Score,
@@ -3125,7 +3160,9 @@ function autoSaveTeams() {
     ];
     sides.forEach(s => {
         const blank = !s.players.length && !s.captain && !s.libero;
-        if (!savedKey(s.name) || (isDef(s.name) && blank)) return;
+        // A score-only match leaves the player list empty. That must not erase a saved one.
+        const saved = loadSavedTeams().find(t => savedKey(t.name) === savedKey(s.name));
+        if (!savedKey(s.name) || (isDef(s.name) && blank) || (!s.players.length && saved?.players.length)) return;
         upsertSavedTeam({ name: s.name, players: s.players, captain: s.captain, libero: s.libero, color: val(s.colorInputId) });
     });
     renderSavedTeams();
@@ -3447,10 +3484,6 @@ function validateSetup(team1Name, team2Name, team1Players, team2Players, team1Ca
                 errors.push(`${teamName}: Libero #${libero} is not in the jersey numbers list`);
             }
         }
-
-        if (captain && libero && captain === libero) {
-            errors.push(`${teamName}: Captain and Libero cannot be the same player`);
-        }
     };
 
     if (team1Players.length > 0 || team1Captain || team1Libero) {
@@ -3609,14 +3642,10 @@ function isRestorableFocusTarget(el) {
 // Invoker capture. Reading document.activeElement AT OBSERVER TIME is unreliable — Safari does
 // not focus a clicked <button>, and by the time the class mutation is observed several other
 // things may have happened. Instead, remember the last plausible invoker AS IT HAPPENS via
-// pointerdown/keydown, and let the "open" transition consume it. `.rotation-pos` (the #subModal
-// invokers) are plain non-focusable <div>s, included anyway so a rotation click still overwrites
-// this stash with something — calling .focus() on a div with no tabindex is a benign no-op later,
-// which is exactly the "do nothing" outcome isRestorableFocusTarget()/onModalClose() want, rather
-// than silently reusing a stale button from minutes earlier. `_lastModalInvoker` is a single slot,
+// pointerdown/keydown, and let the "open" transition consume it. `_lastModalInvoker` is a single slot,
 // not per-modal: it always holds the most recent candidate, which is what the very next
 // modal-open transition should attribute itself to.
-const MODAL_INVOKER_SELECTOR = 'a[href], button, input, select, textarea, [tabindex], .rotation-pos';
+const MODAL_INVOKER_SELECTOR = 'a[href], button, input, select, textarea, [tabindex]';
 let _lastModalInvoker = null;
 
 function stashModalInvoker(e) {
@@ -3704,7 +3733,7 @@ function trapModalTab(e, modalEl) {
 
 // Single document-level keydown listener (capture phase) covering Escape + Tab for whichever
 // modal is currently visible. No collision with the app's other two keydown listeners: the
-// #serveIndicator Enter/Space handler ignores everything but Enter/Space, and the SoundFX unlock
+// role="button" handler ignores everything but Enter/Space, and the SoundFX unlock
 // listener is `{ once: true, passive: true }` and self-removes after the first keypress.
 function handleModalKeydown(e) {
     // An IME composition swallows its own Escape (used to cancel the candidate list). Without this
@@ -3729,6 +3758,7 @@ function handleModalKeydown(e) {
 
 function showRotationSetup() {
     showScreen('rotationSetup');
+    document.getElementById('rotationSetupError').classList.add('hidden'); // from an abandoned lineup
 
     document.getElementById('rotationTeam1Name').textContent = state.team1Name;
     document.getElementById('rotationTeam2Name').textContent = state.team2Name;
@@ -3827,7 +3857,9 @@ function updateAvailablePlayers(team) {
         if (isUsed) classes.push('used');
         if (isCaptain) classes.push('captain');
 
-        const el = document.createElement('span');
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.disabled = isUsed;
         el.className = classes.join(' ');
         el.dataset.team = team;
         el.dataset.player = player;
@@ -3841,22 +3873,13 @@ function handlePositionClick(e) {
     const team = parseInt(e.target.dataset.team);
     const pos = parseInt(e.target.dataset.pos);
 
-    document.querySelectorAll('.rotation-setup-pos').forEach(p => p.classList.remove('selected'));
-
     const rotation = team === 1 ? rotationSetupState.team1Rotation : rotationSetupState.team2Rotation;
-    if (rotation[pos] !== null) {
-        rotation[pos] = null;
-        rotationSetupState.selectedPosition = null;
-        rotationSetupState.selectedTeam = null;
-        updateAvailablePlayers(team);
-        updateRotationSetupDisplay();
-        saveState();
-        return;
-    }
-
-    e.target.classList.add('selected');
-    rotationSetupState.selectedPosition = pos;
-    rotationSetupState.selectedTeam = team;
+    const wasFilled = rotation[pos] !== null;
+    rotation[pos] = null;
+    rotationSetupState.selectedPosition = wasFilled ? null : pos;
+    rotationSetupState.selectedTeam = wasFilled ? null : team;
+    updateAvailablePlayers(team);
+    updateRotationSetupDisplay();
     saveState();
 }
 
@@ -3868,15 +3891,16 @@ function handlePlayerSelect(e) {
         return;
     }
 
+    const pos = rotationSetupState.selectedPosition;
     const rotation = team === 1 ? rotationSetupState.team1Rotation : rotationSetupState.team2Rotation;
-    rotation[rotationSetupState.selectedPosition] = player;
+    rotation[pos] = player;
 
     rotationSetupState.selectedPosition = null;
     rotationSetupState.selectedTeam = null;
 
-    document.querySelectorAll('.rotation-setup-pos').forEach(p => p.classList.remove('selected'));
-    updateAvailablePlayers(team);
+    updateAvailablePlayers(team); // rebuilds the buttons, so the pressed one and its focus are gone
     updateRotationSetupDisplay();
+    if (e.detail === 0) document.querySelector(`.rotation-setup-pos[data-team="${team}"][data-pos="${pos}"]`).focus();
     saveState();
 }
 
@@ -3889,13 +3913,13 @@ function updateRotationSetupDisplay() {
             const position = parseInt(pos.dataset.pos);
             const player = rotation[position];
 
-            if (player) {
-                pos.textContent = player;
-                pos.classList.add('filled');
-            } else {
-                pos.textContent = position;
-                pos.classList.remove('filled');
-            }
+            const selected = rotationSetupState.selectedTeam === team && rotationSetupState.selectedPosition === position;
+
+            pos.textContent = player || position;
+            pos.classList.toggle('filled', !!player);
+            pos.classList.toggle('selected', selected);
+            pos.setAttribute('aria-pressed', selected);
+            pos.setAttribute('aria-label', `Position ${position}: ${player ? `player ${player}` : 'empty'}`);
         });
     });
 }
@@ -3946,16 +3970,13 @@ function confirmRotationSetup() {
     rotationSetupState.team1Rotation = { 1: null, 2: null, 3: null, 4: null, 5: null, 6: null };
     rotationSetupState.team2Rotation = { 1: null, 2: null, 3: null, 4: null, 5: null, 6: null };
 
-    if (rotationSetupState.isNewSet) {
-        // Continue existing match with new set rotations
-        // Don't call beginMatch() as it would reset match state
-        // Just show scoreboard and update display with new rotations
-        showScreen('scoreboard');
-        updateDisplay();
-    } else {
-        // Start a new match - this will reset state and set up all UI elements
-        beginMatch();
-    }
+    // beginMatch() resets the match state, so it is for set 1 only.
+    if (rotationSetupState.isNewSet) showScreen('scoreboard');
+    else beginMatch();
+    const [A, B] = state.team1OriginalId === 'A'
+        ? [state.team1Rotation, state.team2Rotation] : [state.team2Rotation, state.team1Rotation];
+    logEvent('lineup', null, { A: [...A], B: [...B] });
+    updateDisplay();
 }
 
 function returnToSetupFromRotation() {
@@ -3988,15 +4009,7 @@ function beginMatch() {
     state.team1Timeouts = state.rules.timeoutsPerSet;
     state.team2Timeouts = state.rules.timeoutsPerSet;
 
-    showScreen('scoreboard');
-
-    if (!state.hasRotation) {
-        document.getElementById('rotation1').classList.add('hidden');
-        document.getElementById('rotation2').classList.add('hidden');
-    } else {
-        document.getElementById('rotation1').classList.remove('hidden');
-        document.getElementById('rotation2').classList.remove('hidden');
-    }
+    showScoreboard();
 
     track('match_start', {
         match_type: state.matchType,
@@ -4049,6 +4062,8 @@ function resetMatchState() {
     state.matchStartedAt = null;
     state.currentSetStartedAt = null;
     state.matchDurationSec = null;
+    state.log = [];
+    state.partial = false;
     _restoredRotationSetup = null;
 }
 
@@ -4071,18 +4086,22 @@ function getPointsToWin() {
     return isDeciderSet() ? r.finalSetPoints : r.regularSetPoints;
 }
 
-function addPoint(team) {
-    if (state.matchOver) return;
-
+// One undo step. Call it after an action's guards and before its first change.
+// setHistory, currentSetPoints and log only ever grow between undos, so their lengths are enough
+// to rewind them; copying them made a long match's save 1.8M characters. Every other field is
+// restored as it is (undoLastAction), and per-team fields must also be remapped in swapTeams().
+function pushSnapshot() {
     state.pointHistory.push({
+        nSets: state.setHistory.length,
+        nPts: state.currentSetPoints.length,
+        nLog: state.log.length,
         team1Score: state.team1Score,
         team2Score: state.team2Score,
         team1Sets: state.team1Sets,
         team2Sets: state.team2Sets,
         currentSet: state.currentSet,
-        setHistory: [...state.setHistory],
-        currentSetPoints: [...state.currentSetPoints],
         serving: state.serving,
+        firstServer: state.firstServer,
         team1Rotation: [...state.team1Rotation],
         team2Rotation: [...state.team2Rotation],
         team1Subs: JSON.parse(JSON.stringify(state.team1Subs)),
@@ -4091,19 +4110,37 @@ function addPoint(team) {
         // existing pair object, so a shallow copy would let that flip rewrite history.
         team1SubPairs: JSON.parse(JSON.stringify(subPairs(1))),
         team2SubPairs: JSON.parse(JSON.stringify(subPairs(2))),
-        currentSetStartedAt: state.currentSetStartedAt,
         team1LiberoIn: state.team1LiberoIn,
         team2LiberoIn: state.team2LiberoIn,
-        // v4.30: per-set fields that checkSetWin() resets at a set transition. undoLastPoint()
-        // restores them ONLY when an undo crosses back over that transition — within a set
-        // they stay sticky (undo never refunds a timeout or re-arms a technical timeout).
         team1Timeouts: state.team1Timeouts,
         team2Timeouts: state.team2Timeouts,
-        firstServer: state.firstServer,
-        techTimeoutsFired: [...state.techTimeoutsFired]
+        techTimeoutsFired: [...state.techTimeoutsFired],
+        currentSetStartedAt: state.currentSetStartedAt
     });
+}
 
-    // v4.21 Task 9: stamp the set's first rally. Pushed AFTER the snapshot above, so undoing
+// The match record. Teams are 'A'/'B' (their permanent OriginalId), never a side, so side swaps
+// need no remap. `l` is the team on the left court; `a`/`b` are the scores of teams A and B.
+// Kinds: pt (sv = who served), sub, lib, to, tto, serve, lineup, sides (deciding-set switch).
+function logEvent(k, side, extra) {
+    const aIsLeft = state.team1OriginalId === 'A';
+    state.log.push({
+        k,
+        set: state.currentSet,
+        t: side === 1 ? state.team1OriginalId : side === 2 ? state.team2OriginalId : null,
+        l: state.team1OriginalId,
+        a: aIsLeft ? state.team1Score : state.team2Score,
+        b: aIsLeft ? state.team2Score : state.team1Score,
+        at: Date.now(),
+        ...extra
+    });
+}
+
+function addPoint(team) {
+    if (state.matchOver) return;
+    pushSnapshot();
+
+    // v4.21 Task 9: stamp the set's first rally. Set AFTER the snapshot above, so undoing
     // the first point of a set correctly clears the stamp again.
     if (state.currentSetStartedAt == null) state.currentSetStartedAt = Date.now();
 
@@ -4123,6 +4160,8 @@ function addPoint(team) {
     });
 
     const previousServer = state.serving;
+    // Before rotateTeam() and checkSetWin(): they can log a libero exit, change the set and swap sides.
+    logEvent('pt', team, { sv: previousServer === 1 ? state.team1OriginalId : state.team2OriginalId });
     state.serving = team;
 
     if (previousServer !== team) {
@@ -4187,22 +4226,15 @@ function checkSetWin() {
         });
 
         if (state.team1Sets >= state.setsToWin || state.team2Sets >= state.setsToWin) {
-            const _cs = getComputedStyle(document.documentElement);
-            const _colorA = _cs.getPropertyValue('--team1-color').trim();
-            const _colorB = _cs.getPropertyValue('--team2-color').trim();
-            const _rgbA   = _cs.getPropertyValue('--team1-rgb').trim();
-            const _rgbB   = _cs.getPropertyValue('--team2-rgb').trim();
             saveMatchToHistory({
+                startedAt: state.matchStartedAt, // lets undo find this entry again
                 finishedAt: Date.now(),
                 team1Name: state.team1Name,
                 team2Name: state.team2Name,
                 team1Sets: state.team1Sets,
                 team2Sets: state.team2Sets,
                 winner: state.team1Sets > state.team2Sets ? state.team1Name : state.team2Name,
-                team1Color: state.team1OriginalId === 'A' ? _colorA : _colorB,
-                team2Color: state.team2OriginalId === 'A' ? _colorA : _colorB,
-                team1Rgb:   state.team1OriginalId === 'A' ? _rgbA   : _rgbB,
-                team2Rgb:   state.team2OriginalId === 'A' ? _rgbA   : _rgbB,
+                ...sideColors(),
                 setHistory: state.setHistory.map(s => ({ team1Score: s.team1Score, team2Score: s.team2Score, winner: s.winner }))
             });
             updateHistoryButton();
@@ -4223,8 +4255,13 @@ function checkSetWin() {
             state.team1LiberoIn = null;
             state.team2LiberoIn = null;
             state.currentSetPoints = [];
-            state.serving = (state.currentSet % 2 === 1) ? 1 : 2;
-            state.firstServer = state.serving;
+            // FIVB 12.1.2: the team that did not serve first now does. Same side NUMBER, because
+            // switchSides() below puts the other team there. (A deciding set is a new toss: this
+            // is only its default.)
+            state.serving = state.firstServer;
+            // Without this a reload during the break shows these players under the other team.
+            state.team1Rotation = [];
+            state.team2Rotation = [];
             state.deciderSideSwitched = false;
             state.techTimeoutsFired = [];
 
@@ -4238,8 +4275,8 @@ function checkSetWin() {
 }
 
 // Resolves the identity-mapped --team1-color/--team2-color (+ rgb) custom props into
-// side-mapped colors (team1 = current left/side1, team2 = current right/side2). Shared by
-// renderSetChart() and renderFinalScore() so post-swap color mapping is derived once. v4.20.
+// side-mapped colors (team1 = current left/side1, team2 = current right/side2). Every colour
+// lookup by side goes through here.
 function sideColors() {
     const cssStyle = getComputedStyle(document.documentElement);
     const colorA = cssStyle.getPropertyValue('--team1-color').trim();
@@ -4771,56 +4808,51 @@ function flashButtonLabel(id, label) {
     }, 1500);
 }
 
-function undoLastPoint() {
+const UNDO_LABELS = { pt: 'point', to: 'timeout', sub: 'substitution', lib: 'libero replacement', serve: 'serve change' };
+
+function undoLastAction() {
     if (state.pointHistory.length === 0) return;
-    track('undo_point', { set: state.currentSet });
+    const { nSets, nPts, nLog, ...fields } = state.pointHistory.pop();
+    const undone = state.log[nLog] ?? { k: 'pt' }; // steps taken before v4.33 are not in the log: all points
+    const wasOver = state.matchOver;
+    track('undo_point', { set: state.currentSet, action: undone.k });
 
-    const lastState = state.pointHistory.pop();
-    // v4.30: popping the snapshot of the point that ENDED the previous set. checkSetWin() ran
-    // exactly one switchSides() after that snapshot was pushed, and switchSides() never remaps
-    // pointHistory — so names/players/OriginalIds are one switch ahead of the snapshot's
-    // per-side fields. Reverse that switch first. (swapTeams() keeps snapshots in step with
-    // manual and decider swaps, so only the automatic transition switch is ever outstanding.)
-    // A match-ending point does not switch sides or advance currentSet, so it is not a crossing.
-    const crossesSetBoundary = lastState.currentSet !== state.currentSet;
-    if (crossesSetBoundary) switchSides();
-
-    state.team1Score = lastState.team1Score;
-    state.team2Score = lastState.team2Score;
-    state.team1Sets = lastState.team1Sets;
-    state.team2Sets = lastState.team2Sets;
-    state.currentSet = lastState.currentSet;
-    state.setHistory = lastState.setHistory;
-    state.currentSetPoints = lastState.currentSetPoints;
-    state.serving = lastState.serving;
-    state.team1Rotation = lastState.team1Rotation;
-    state.team2Rotation = lastState.team2Rotation;
-    state.team1Subs = lastState.team1Subs;
-    state.team2Subs = lastState.team2Subs;
-    // Array.isArray guards a snapshot pushed before v4.21 (migrate() seeds those, so this is
-    // belt-and-braces); undefined here would leave the pair log unusable until the next reset.
-    state.team1SubPairs = Array.isArray(lastState.team1SubPairs) ? lastState.team1SubPairs : [];
-    state.team2SubPairs = Array.isArray(lastState.team2SubPairs) ? lastState.team2SubPairs : [];
-    state.currentSetStartedAt = lastState.currentSetStartedAt ?? null;
-    state.team1LiberoIn = lastState.team1LiberoIn;
-    state.team2LiberoIn = lastState.team2LiberoIn;
-
-    if (crossesSetBoundary) {
-        // Undo the rest of checkSetWin()'s set-transition resets. Snapshots pushed before
-        // v4.30 lack these fields: timeouts and firstServer then keep the new set's values, and
-        // the fired list falls back to every threshold the restored lead has already passed —
-        // a set cannot reach its winning point without passing all applicable thresholds.
-        if (typeof lastState.team1Timeouts === 'number') state.team1Timeouts = lastState.team1Timeouts;
-        if (typeof lastState.team2Timeouts === 'number') state.team2Timeouts = lastState.team2Timeouts;
-        if (lastState.firstServer === 1 || lastState.firstServer === 2) state.firstServer = lastState.firstServer;
-        state.techTimeoutsFired = Array.isArray(lastState.techTimeoutsFired)
-            ? [...lastState.techTimeoutsFired]
-            : TECH_TIMEOUT_THRESHOLDS.filter(t => t <= Math.max(state.team1Score, state.team2Score));
-        // The restored set is never the decider (a decider ends the match, with no transition).
-        state.deciderSideSwitched = false;
-    }
+    // checkSetWin() ran exactly one switchSides() after this step was pushed, and switchSides()
+    // never remaps pointHistory, so the names are one switch ahead of the step's per-side fields.
+    // Reverse it first. (swapTeams() does remap, so manual and decider swaps are already in step.)
+    // A match-ending point does not advance currentSet or switch sides, so it is not a crossing.
+    if (fields.currentSet !== state.currentSet) switchSides();
+    if (state.setHistory.length > nSets) state.currentSetPoints = state.setHistory.pop().points || [];
+    state.currentSetPoints = state.currentSetPoints.slice(0, nPts);
+    state.log = state.log.slice(0, nLog);
+    Object.assign(state, fields);
     state.matchOver = false;
 
+    // The undone point is the one that sent the teams across the net: bring them back, so the
+    // switch is offered again when the point is really reached.
+    if (state.deciderSideSwitched
+            && !(isDeciderSet() && Math.max(state.team1Score, state.team2Score) >= deciderSwitchPoint())) {
+        state.deciderSideSwitched = false;
+        swapTeams();
+    }
+
+    if (wasOver) {
+        // The match is live again: take back what its end recorded.
+        state.matchDurationSec = null;
+        const history = loadMatchHistory();
+        // An entry written before v4.33 has no startedAt.
+        if (history[0] && history[0].startedAt === (undone.t ? state.matchStartedAt : undefined)) {
+            try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(1))); } catch (_) {}
+            updateHistoryButton();
+        }
+        acquireWakeLock();
+    }
+
+    showScoreboard();
+    // Always said: side swaps and lineups have no step, so the step undone may not be the last thing done.
+    const team = undone.t === state.team1OriginalId ? state.team1Name : state.team2Name;
+    showNotice(`Undone: ${undone.t && undone.k !== 'serve' ? team + ' ' : ''}${UNDO_LABELS[undone.k]}`);
+    _saveWarned = false; // the notice above may have replaced the warning: if this save fails too, say it again
     updateDisplay();
 }
 
@@ -4863,30 +4895,20 @@ function updateRotationDisplay(team, rotation, captain, libero, isServing) {
             pos.classList.add('server');
         }
 
-        if (subs[rotationIndex]) {
-            subIndicator.textContent = subs[rotationIndex].original;
+        const replaced = subs[rotationIndex]?.original;
+        if (replaced) {
+            subIndicator.textContent = replaced;
             subIndicator.classList.add('visible');
         }
+        pos.setAttribute('aria-label', `Position ${rotationIndex + 1}: player ${playerNum}${replaced ? `, in for ${replaced}` : ''}`);
     });
 }
 
 function updateRotationSetupColors() {
-    const rotationTeam1Name = document.getElementById('rotationTeam1Name');
-    const rotationTeam2Name = document.getElementById('rotationTeam2Name');
-
-    if (!rotationTeam1Name || !rotationTeam2Name) return;
-
-    const style = getComputedStyle(document.documentElement);
-    const team1Color = style.getPropertyValue('--team1-color').trim();
-    const team2Color = style.getPropertyValue('--team2-color').trim();
-
-    if (state.team1OriginalId === 'A') {
-        rotationTeam1Name.style.color = team1Color;
-        rotationTeam2Name.style.color = team2Color;
-    } else {
-        rotationTeam1Name.style.color = team2Color;
-        rotationTeam2Name.style.color = team1Color;
-    }
+    [state.team1OriginalId, state.team2OriginalId].forEach((id, i) => {
+        document.querySelectorAll('.rotation-setup-team')[i]
+            ?.style.setProperty('--this-team-rgb', `var(--team${id === 'A' ? 1 : 2}-rgb)`);
+    });
 }
 
 function updateTeamColors() {
@@ -4897,12 +4919,8 @@ function updateTeamColors() {
     const timeline1 = document.querySelector('.timeline-team:first-child');
     const timeline2 = document.querySelector('.timeline-team:last-child');
     
-    const cssStyle = getComputedStyle(document.documentElement);
-    const team1Color = cssStyle.getPropertyValue('--team1-color').trim();
-    const team2Color = cssStyle.getPropertyValue('--team2-color').trim();
-
-    const team1RgbVal = cssStyle.getPropertyValue('--team1-rgb').trim();
-    const team2RgbVal = cssStyle.getPropertyValue('--team2-rgb').trim();
+    const { team1Color, team2Color, team1Rgb, team2Rgb } = sideColors();
+    const [team1Label, team2Label] = state.team1OriginalId === 'A' ? ['team1', 'team2'] : ['team2', 'team1'];
 
     const applyTeamStyle = (container, scoreEl, color, rgbVal, timelineEl, timelineClass) => {
         container.style.borderColor = color;
@@ -4913,28 +4931,18 @@ function updateTeamColors() {
         if (timelineEl) timelineEl.setAttribute('data-team-color', timelineClass);
     };
 
-    if (state.team1OriginalId === 'A') {
-        applyTeamStyle(team1Container, team1ScoreEl, team1Color, team1RgbVal, timeline1, 'team1');
-        applyTeamStyle(team2Container, team2ScoreEl, team2Color, team2RgbVal, timeline2, 'team2');
-    } else {
-        applyTeamStyle(team1Container, team1ScoreEl, team2Color, team2RgbVal, timeline1, 'team2');
-        applyTeamStyle(team2Container, team2ScoreEl, team1Color, team1RgbVal, timeline2, 'team1');
-    }
+    applyTeamStyle(team1Container, team1ScoreEl, team1Color, team1Rgb, timeline1, team1Label);
+    applyTeamStyle(team2Container, team2ScoreEl, team2Color, team2Rgb, timeline2, team2Label);
 
     // v4.10: expose side-mapped color + readable ink for CSS (score buttons, plates)
-    const rootCS = getComputedStyle(document.documentElement);
-    const rgbA = rootCS.getPropertyValue('--team1-rgb').trim();
-    const rgbB = rootCS.getPropertyValue('--team2-rgb').trim();
     const inkFor = rgb => {
         const [r, g, b] = rgb.split(',').map(Number);
         return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 ? '#0a1437' : '#ffffff';
     };
-    const side1 = state.team1OriginalId === 'A' ? rgbA : rgbB;
-    const side2 = state.team2OriginalId === 'A' ? rgbA : rgbB;
-    document.documentElement.style.setProperty('--side1-rgb', side1);
-    document.documentElement.style.setProperty('--side2-rgb', side2);
-    document.documentElement.style.setProperty('--side1-ink', inkFor(side1));
-    document.documentElement.style.setProperty('--side2-ink', inkFor(side2));
+    document.documentElement.style.setProperty('--side1-rgb', team1Rgb);
+    document.documentElement.style.setProperty('--side2-rgb', team2Rgb);
+    document.documentElement.style.setProperty('--side1-ink', inkFor(team1Rgb));
+    document.documentElement.style.setProperty('--side2-ink', inkFor(team2Rgb));
 }
 
 function pulseScore(el) {
@@ -4973,14 +4981,8 @@ function updateDisplay() {
     const serveBall = document.getElementById('serveBall');
     serveBall.classList.toggle('right', state.serving === 2);
 
-    // Set --serve-rgb to match the serving team's identity color
-    const serveIndicatorEl = document.getElementById('serveIndicator');
-    const sideId = state.serving === 1 ? state.team1OriginalId : state.team2OriginalId;
-    const rootStyle = getComputedStyle(document.documentElement);
-    const serveRgb = sideId === 'A'
-        ? rootStyle.getPropertyValue('--team1-rgb').trim()
-        : rootStyle.getPropertyValue('--team2-rgb').trim();
-    serveIndicatorEl.style.setProperty('--serve-rgb', serveRgb);
+    // The serve ball takes the serving side's colour, set just above by updateTeamColors().
+    document.getElementById('serveIndicator').style.setProperty('--serve-rgb', `var(--side${state.serving}-rgb)`);
 
     updateTimeoutDots(1, state.team1Timeouts);
     updateTimeoutDots(2, state.team2Timeouts);

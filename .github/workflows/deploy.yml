@@ -35,6 +35,9 @@ jobs:
       - name: Syntax-check sw.js
         run: node --check sw.js
 
+      - name: Test match logic
+        run: node --test tests/*.test.mjs
+
   deploy:
     needs: check
     environment:
