@@ -23,6 +23,11 @@ protection rule names the new one.
   never layout or events. CI runs them and `node --check` on `app.js`/`sw.js` for every pull request
   and push to `main`; the minify gate runs only in the deploy job, so **not on pull requests**;
   inline `<script>`s and JSON-LD blocks are unchecked — parse JSON-LD after editing it.
+- **`tests/rules.mjs` is the scoring rules written a second time, from the FIVB rulebook:** points, sets, serve,
+  rotation, court sides, substitutions, libero, timeouts and penalty points. A test plays random matches through it
+  and `app.js` and compares them after every action. **Never copy code from `app.js` into it or change it just to
+  make the test pass:** when the two differ, the rulebook decides. It leaves out sendings-off, exceptional
+  substitutions and early endings, which have tests of their own.
 - **`docs/` is gitignored:** plans (`docs/todo/` active, `docs/done/` finished) are local-only,
   absent from worktrees and clones.
 - **Name root-level scratch pages/captures `_*.html` / `_*.png`** (gitignored), or a reflexive
