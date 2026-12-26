@@ -8,16 +8,18 @@ each change merged to `main` increments the patch version by `0.01`.
 
 ## v4.36 — 2026-12-27
 
-A wrong number in a starting lineup can be corrected.
+A wrong number in a starting lineup can be corrected, and the app asks who serves first.
 
 ### Added
 
+- **Who serves first?** The app asks before set 1 and before the deciding set, where a coin toss decides (FIVB 7.1). Before, it silently gave the serve to the team on the left. If the referee didn't notice, the rotation and the service rounds on the sheet were wrong from the first point. The answer is in the match log and the export. Until the first point, the serve button still changes it with one tap.
 - **Fix the lineup.** Tap a player on court, then "Wrong number? Fix the lineup". It opens the lineups this set started with; put the right player in and save. The score, timeouts, cards and undo history stay, and the match sheet shows the corrected starter. Before, the only way was to record a substitution that never happened, or to abandon the match.
 
 ### Changed
 
 - On the lineup screen, a position you clear stays selected, so replacing a player takes two taps instead of three.
 - The match score above the lineups is centred on wide screens.
+- The reminder in the break before a deciding set is shorter, since the app now asks about the serve itself.
 
 ### Known limits
 

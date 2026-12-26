@@ -151,6 +151,7 @@ const CHANGELOG_ENTRIES = [
         date: 'Dec 27, 2026',
         changes: [
             'Entered a wrong number in the starting lineup? Tap a player on court, then "Wrong number? Fix the lineup". The score and everything else stay, and the match sheet shows the right starter.',
+            'The app now asks who serves first in set 1 and in the deciding set. Before, it always gave the serve to the team on the left unless you changed it.',
             'On the lineup screen, replacing a player takes two taps instead of three.'
         ]
     },
@@ -1215,6 +1216,7 @@ function showScoreboard() {
     for (const id of ['rotation1', 'rotation2']) {
         document.getElementById(id).classList.toggle('hidden', !state.hasRotation);
     }
+    askFirstServe();
 }
 
 function restoreSavedMatch() {
@@ -1398,6 +1400,7 @@ function init() {
     // `?.` and `hidden` in the markup: see undoMatchPoint above.
     document.getElementById('subExceptional')?.addEventListener('click', () => showSubModal(currentSubTeam, currentSubPosition, true));
     document.getElementById('subFixLineup')?.addEventListener('click', openLineupFix);
+    [1, 2].forEach(team => document.getElementById(`firstServe${team}`)?.addEventListener('click', () => chooseFirstServe(team)));
     document.getElementById('cardsBtn')?.addEventListener('click', openCardModal);
     document.getElementById('closeCard')?.addEventListener('click', closeCardModal);
     document.getElementById('cardDelay')?.addEventListener('click', () => confirmSanction(() => giveDelay(_cardTeam)));
@@ -2059,6 +2062,29 @@ function toggleService() {
     }
 }
 
+// Only the referee knows who won the toss: before set 1 and again before the deciding set (FIVB 7.1).
+// Whether it is still to be asked is read from the log, so undo and a reload are always right.
+function askFirstServe() {
+    const due = (state.currentSet === 1 || isDeciderSet()) && !state.currentSetPoints.length
+        && !state.log.some(e => e.set === state.currentSet && e.k !== 'lineup');
+    const modal = document.getElementById('firstServeModal');
+    if (!due || !modal) return;
+    document.getElementById('firstServeNote').textContent = isDeciderSet()
+        ? 'Deciding set: hold a new coin toss. To change sides, use the swap button after this.'
+        : 'As decided by the coin toss.';
+    document.getElementById('firstServe1').textContent = state.team1Name;
+    document.getElementById('firstServe2').textContent = state.team2Name;
+    modal.classList.remove('hidden');
+}
+
+// No undo step, like a lineup: the serve button changes it with one tap until the first point.
+function chooseFirstServe(team) {
+    document.getElementById('firstServeModal').classList.add('hidden');
+    state.serving = state.firstServer = team;
+    logEvent('first', team);
+    updateDisplay();
+}
+
 function performServiceSwitch() {
     pushSnapshot();
     state.serving = state.serving === 1 ? 2 : 1;
@@ -2244,7 +2270,7 @@ function closeSetBreakModal() {
     if (state.hasRotation) {
         showNewSetRotationSetup();
     } else {
-        showScreen('scoreboard');
+        showScoreboard();
         updateDisplay();
     }
 }
@@ -4009,7 +4035,7 @@ function shakeModal(contentEl) {
 // functions would leak on exactly that path; an observer on the class attribute catches every
 // hide path for free and keeps this change additive rather than a refactor of match-flow code.
 
-const MODAL_IDS = ['subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'deciderSwitchModal',
+const MODAL_IDS = ['firstServeModal', 'subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'deciderSwitchModal',
     'returnToSetupModal', 'serveSwitchModal', 'historyModal', 'sheetModal', 'changelogModal',
     'settingsModal', 'feedbackModal'];
 
@@ -4017,7 +4043,7 @@ const MODAL_IDS = ['subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'de
 // #timeoutModal and #setBreakModal own live intervals and a repeating vibration, and bypassing
 // their close functions would leave the device vibrating and the interval running silently.
 //
-// Two modals are deliberately absent below. Do not "complete" this table:
+// Three modals are deliberately absent below. Do not "complete" this table:
 //   - #setBreakModal: closeSetBreakModal() branches into showNewSetRotationSetup(), a full
 //     screen transition. Escape triggering screen navigation is a behaviour change, not an a11y
 //     fix, and this modal opens with no user gesture (an automatic timer). #continueSetBreak
@@ -4025,6 +4051,7 @@ const MODAL_IDS = ['subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'de
 //   - #deciderSwitchModal: its only close function (closeDeciderSwitchModal) sets
 //     state.deciderSideSwitched = true and calls swapTeams(). Wiring Escape to it would let a
 //     stray keypress silently perform the court switch. It is confirm-only, with no cancel path.
+//   - #firstServeModal: closing it without an answer would record a guess as the first serve.
 // Escape must never reach a confirm action — #returnToSetupModal and #serveSwitchModal map to
 // their CANCEL functions only, never confirmReturnToSetup() / confirmServeSwitch().
 const MODAL_ESCAPE_CLOSERS = {
@@ -4459,7 +4486,7 @@ function confirmRotationSetup() {
     rotationSetupState.team2Rotation = { 1: null, 2: null, 3: null, 4: null, 5: null, 6: null };
 
     // beginMatch() resets the match state, so it is for set 1 only.
-    if (rotationSetupState.isNewSet) showScreen('scoreboard');
+    if (rotationSetupState.isNewSet) showScoreboard();
     else beginMatch();
     const [A, B] = state.team1OriginalId === 'A'
         ? [state.team1Rotation, state.team2Rotation] : [state.team2Rotation, state.team1Rotation];
@@ -4693,6 +4720,7 @@ function eventText(e, name = id => (id === state.team1OriginalId ? state.team1Na
         case 'lib': return `${team} libero replacement: #${e.in} in, #${e.out} out`;
         case 'to': return `Timeout ${team}`;
         case 'tto': return 'Technical timeout';
+        case 'first': return `First serve: ${team}`;
         case 'serve': return `Serve changed to ${team}`;
         case 'sides': return 'Teams changed sides';
         case 'lineup': return `Starting lineups: ${name('A')} ${e.A.join(', ')}. ${name('B')} ${e.B.join(', ')}`;
@@ -4713,7 +4741,7 @@ function renderEventLog() {
 
 // The match record. Teams are 'A'/'B' (their permanent OriginalId), never a side, so side swaps
 // need no remap. `l` is the team on the left court; `a`/`b` are the scores of teams A and B.
-// Kinds: pt (sv = who served, pen = from a penalty), sub (ex = exceptional), lib, to, tto, serve,
+// Kinds: first (who serves first), pt (sv = who served, pen = from a penalty), sub (ex = exceptional), lib, to, tto, serve,
 // lineup, sides (deciding-set switch), card, delay (see giveSanction).
 function logEvent(k, side, extra) {
     const aIsLeft = state.team1OriginalId === 'A';

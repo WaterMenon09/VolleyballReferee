@@ -786,7 +786,7 @@
                 </svg>
                 <span class="timer-text" id="setBreakText">3:00</span>
             </div>
-            <p class="set-break-toss hidden" id="setBreakToss">Deciding set: new coin toss. Check sides and first serve before the first point.</p>
+            <p class="set-break-toss hidden" id="setBreakToss">Deciding set: hold a new coin toss for sides and first serve.</p>
             <div class="confirm-buttons">
                 <button class="btn btn-secondary hidden" id="undoSetPoint">Undo Point</button>
                 <button class="btn btn-primary" id="continueSetBreak">Continue</button>
@@ -814,6 +814,17 @@
             <div class="confirm-buttons">
                 <button class="btn btn-secondary" id="cancelReturnToSetup">Cancel</button>
                 <button class="btn btn-danger" id="confirmReturnToSetup">Return to Setup</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="firstServeModal" class="modal hidden">
+        <div class="modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="firstServeTitle" aria-describedby="firstServeNote">
+            <h2 id="firstServeTitle">Who serves first?</h2>
+            <p class="confirm-subtitle" id="firstServeNote"></p>
+            <div class="confirm-buttons">
+                <button type="button" class="btn btn-first-serve" id="firstServe1"></button>
+                <button type="button" class="btn btn-first-serve" id="firstServe2"></button>
             </div>
         </div>
     </div>

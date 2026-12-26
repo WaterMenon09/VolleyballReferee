@@ -115,6 +115,7 @@ const noticeText = app => (app.run("document.getElementById('appNotice')").class
 const oldSave = () => JSON.parse(readFileSync(new URL('./v4.32-save.json', import.meta.url), 'utf8'));
 const history = app => JSON.parse(app.store['vb-match-history'] || '[]');
 const nextSet = app => { app.run('closeSetBreakModal()'); if (app.state.hasRotation) confirmLineups(app); };
+const firstServe = (app, name) => app.run(`chooseFirstServe(${sideOf(app, name)})`);
 const winSet = (app, name) => { const set = app.state.currentSet; while (app.state.currentSet === set && !app.state.matchOver) point(app, name); };
 const plain = value => JSON.parse(JSON.stringify(value)); // vm objects have another realm's prototypes
 
@@ -154,6 +155,65 @@ test('first serve still alternates after a manual side swap and an undone set po
     nextSet(app);
     winSet(app, 'Bravo');
     assert.equal(server(app), 'Alpha');
+});
+
+test('the app asks who serves first in set 1 and in the deciding set, and only there (FIVB 7.1)', () => {
+    for (const rotation of [true, false]) {
+        const app = startMatch({ sets: 3, rotation });
+        assert.ok(shown(app, 'firstServeModal'), 'set 1');
+        firstServe(app, 'Bravo');
+        assert.ok(!shown(app, 'firstServeModal'));
+        assert.equal(server(app), 'Bravo');
+        point(app, 'Bravo');
+        if (rotation) assert.deepEqual(plain(app.state.team2Rotation), BRAVO.slice(0, 6), 'the serving team does not rotate on its first point');
+        winSet(app, 'Alpha'); nextSet(app);
+        assert.ok(!shown(app, 'firstServeModal'), 'set 2 alternates, so there is nothing to ask');
+        assert.equal(server(app), 'Alpha');
+        winSet(app, 'Bravo');
+        assert.ok(!shown(app, 'firstServeModal'), 'not during the set break');
+        nextSet(app);
+        assert.ok(shown(app, 'firstServeModal'), 'deciding set');
+        firstServe(app, 'Alpha');
+        assert.equal(server(app), 'Alpha');
+        assert.deepEqual(plain(app.state.log.filter(e => e.k === 'first').map(e => [e.set, app.run('eventText')(e)])),
+            [[1, 'First serve: Bravo'], [3, 'First serve: Alpha']]);
+        app.run('swapTeams()'); // the toss decides sides too
+        assert.equal(server(app), 'Alpha');
+        assert.ok(!shown(app, 'firstServeModal'));
+    }
+});
+
+test('the first serve is asked again after a reload without an answer, and never once the set is under way', () => {
+    const reload = app => { const next = boot(app.store); next.run('restoreSavedMatch()'); return next; };
+    let app = reload(startMatch({ sets: 3 }));
+    assert.ok(shown(app, 'firstServeModal'));
+    firstServe(app, 'Bravo');
+    app = reload(app);
+    assert.ok(!shown(app, 'firstServeModal'));
+    assert.equal(server(app), 'Bravo');
+
+    point(app, 'Alpha');
+    undo(app);
+    assert.ok(!shown(app, 'firstServeModal'), 'undone back to 0-0, the answer still stands');
+    assert.equal(server(app), 'Bravo');
+
+    point(app, 'Alpha');
+    app.state.log = []; // a match begun before v4.33 has points that are not in the log
+    app.run('saveState()');
+    assert.ok(!shown(reload(app), 'firstServeModal'));
+});
+
+test('undoing out of the deciding set and coming back asks for its first serve again', () => {
+    const app = startMatch({ sets: 3 });
+    firstServe(app, 'Alpha');
+    winSet(app, 'Alpha'); nextSet(app); winSet(app, 'Bravo'); nextSet(app);
+    firstServe(app, 'Bravo');
+    undo(app);
+    assert.equal(app.state.currentSet, 2);
+    assert.ok(!shown(app, 'firstServeModal'));
+    point(app, 'Bravo'); nextSet(app);
+    assert.equal(app.state.currentSet, 3);
+    assert.ok(shown(app, 'firstServeModal'));
 });
 
 test('undoing a timeout gives it back and leaves the score alone', () => {

@@ -42,7 +42,7 @@ goes straight back to it — the homepage never gets in the way of a live game.
 - **Automatic rotation** - Players rotate clockwise on side-out
 - **Position display** - Visual 6-position grid (4-3-2 / 5-6-1 format)
 - **Captain indicator** - Underlined jersey number for team captain
-- **First server indicator** - Volleyball icon shows which team served first
+- **First serve** - Asked before set 1 and the deciding set, alternates in between; a volleyball icon shows which team served first
 
 ### Substitutions
 
