@@ -53,7 +53,8 @@ const state = {
     // v4.33: every match action, in order (see logEvent). `partial` marks a match that started
     // on an older version, so its log has no beginning.
     log: [],
-    partial: false
+    partial: false,
+    sheetInfo: { competition: '', place: '', number: '' } // typed on the match sheet (v4.35)
 };
 
 const rotationSetupState = {
@@ -124,6 +125,7 @@ const STORAGE_KEY = 'vb-match-state';
 const STORAGE_SCHEMA = 5;
 const HISTORY_KEY = 'vb-match-history';
 const HISTORY_MAX = 50;
+const HISTORY_RECORDS = 20;  // the newest matches that keep their sheet, about 25,000 characters each
 
 // v4.31 saved teams, rule presets and share links. The caps bound storage and link size.
 const SAVED_TEAMS_KEY = 'vb-saved-teams';
@@ -136,7 +138,7 @@ const TEAM_PLAYERS_MAX = 30;
 const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
 const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
 
-const APP_VERSION = 'v4.33';
+const APP_VERSION = 'v4.35';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -144,6 +146,27 @@ const APP_VERSION = 'v4.33';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v4.35',
+        date: 'Dec 27, 2026',
+        changes: [
+            'Print a match sheet when the match ends. It is laid out like the international scoresheet: service rounds, substitutions, timeouts, cards and results on one page. Your browser can also save it as a PDF.',
+            'Add the competition, place and match number, and leave the signatures for pen.',
+            'Open the sheet of an older match from Match History. The newest 20 matches keep theirs.',
+            'Export a match as CSV for a spreadsheet, or as JSON.'
+        ]
+    },
+    {
+        version: 'v4.34',
+        date: 'Dec 26, 2026',
+        changes: [
+            'Give yellow and red cards from the scoreboard, to players and to staff. A penalty adds the point and the serve for the other team, and one undo takes it all back.',
+            'Record a delay from the same button. The app knows whether it is the warning or the penalty.',
+            'A player who is sent off can\'t be picked again for that set, or for the whole match after a disqualification. If they are on court, the app asks who comes on.',
+            'When a player is injured and no legal substitute is left, you can make an exceptional substitution. Before, every option was greyed out.',
+            'Open "Match log" under the scoring timeline to see every point, substitution, timeout and card with its score.'
+        ]
+    },
     {
         version: 'v4.33',
         date: 'Dec 26, 2026',
@@ -964,12 +987,24 @@ function clearState() {
 }
 
 function saveMatchToHistory(matchData) {
-    try {
-        const history = loadMatchHistory();
-        history.unshift(matchData);
-        if (history.length > HISTORY_MAX) history.length = HISTORY_MAX;
-        localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-    } catch (_) {}
+    if (!writeHistory([matchData, ...loadMatchHistory()].slice(0, HISTORY_MAX))) {
+        showNotice('This match can’t be kept in Match History: storage full or blocked. Export its sheet now.');
+    }
+}
+
+// When storage is full, the oldest match sheets go first; the results stay.
+function writeHistory(history) {
+    history.slice(HISTORY_RECORDS).forEach(entry => { delete entry.record; });
+    for (;;) {
+        try {
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+            return true;
+        } catch (_) {
+            const oldest = history.filter(entry => entry.record).pop();
+            if (!oldest) return false;
+            delete oldest.record;
+        }
+    }
 }
 
 function loadMatchHistory() {
@@ -1352,6 +1387,32 @@ function init() {
     document.getElementById('continueSetBreak').addEventListener('click', closeSetBreakModal);
     document.getElementById('confirmRotation').addEventListener('click', confirmRotationSetup);
     document.getElementById('cancelSub').addEventListener('click', closeSubModal);
+    // `?.` and `hidden` in the markup: see undoMatchPoint above.
+    document.getElementById('subExceptional')?.addEventListener('click', () => showSubModal(currentSubTeam, currentSubPosition, true));
+    document.getElementById('cardsBtn')?.addEventListener('click', openCardModal);
+    document.getElementById('closeCard')?.addEventListener('click', closeCardModal);
+    document.getElementById('cardDelay')?.addEventListener('click', () => confirmSanction(() => giveDelay(_cardTeam)));
+    document.getElementById('cardNumber')?.addEventListener('input', e => {
+        const who = e.target.value.trim();
+        _cardPerson = who ? { who } : null;
+        renderCardModal();
+    });
+    document.querySelectorAll('[data-card-team]').forEach(btn => btn.addEventListener('click', () => pickCardTeam(Number(btn.dataset.cardTeam))));
+    document.querySelectorAll('[data-card]').forEach(btn => btn.addEventListener('click', () => confirmSanction(() => giveCard(_cardTeam, _cardPerson, btn.dataset.card))));
+    document.getElementById('eventLog')?.addEventListener('toggle', renderEventLog);
+    document.getElementById('matchSheet')?.addEventListener('click', () => openSheet(matchRecord()));
+    document.getElementById('historyList').addEventListener('click', e => {
+        const index = e.target.closest('[data-sheet]')?.dataset.sheet;
+        if (!index) return;
+        closeHistoryModal();
+        openSheet(loadMatchHistory()[index].record);
+    });
+    document.querySelectorAll('[data-sheet-info]').forEach(input => input.addEventListener('change', () => saveSheetInfo(input.dataset.sheetInfo, input.value)));
+    document.getElementById('printSheet')?.addEventListener('click', printSheet);
+    window.addEventListener('beforeprint', saveOpenField);
+    document.querySelectorAll('[data-sheet-export]').forEach(btn => btn.addEventListener('click', () => exportSheet(btn.dataset.sheetExport)));
+    document.getElementById('closeSheet')?.addEventListener('click', closeSheet);
+    ['cardsBtn', 'eventLog', 'matchSheet'].forEach(id => document.getElementById(id)?.classList.remove('hidden'));
     document.getElementById('returnToSetup').addEventListener('click', showReturnToSetupModal);
     document.getElementById('cancelReturnToSetup').addEventListener('click', closeReturnToSetupModal);
     document.getElementById('confirmReturnToSetup').addEventListener('click', confirmReturnToSetup);
@@ -1375,7 +1436,7 @@ function init() {
             const prev = team === 1 ? state.lastStartingRotation1 : state.lastStartingRotation2;
             if (!prev || prev.length < 6) return;
             const target = team === 1 ? rotationSetupState.team1Rotation : rotationSetupState.team2Rotation;
-            for (let i = 0; i < 6; i++) target[i + 1] = prev[i];
+            for (let i = 0; i < 6; i++) target[i + 1] = lineupBlockReason(team, prev[i]) ? null : prev[i];
             rotationSetupState.selectedPosition = null;
             rotationSetupState.selectedTeam = null;
             updateAvailablePlayers(team);
@@ -2186,13 +2247,7 @@ function handleGamePositionClick(e) {
     if (!state.hasRotation) return;
 
     const pos = e.currentTarget;
-    const team = parseInt(pos.dataset.team);
-    const position = parseInt(pos.dataset.pos);
-
-    currentSubTeam = team;
-    currentSubPosition = position;
-
-    showSubModal(team, position);
+    showSubModal(parseInt(pos.dataset.team), parseInt(pos.dataset.pos));
 }
 
 // ── Substitution rules (FIVB 15.1 / 15.6.1 / 15.6.2) — v4.21 ────────────────────────
@@ -2217,7 +2272,7 @@ function subPairs(team) {
 // starter going out and coming back consumes two of the allowance. Derived, never stored:
 // one structure, two readers (the pair lock above and the cap below).
 function subEntriesUsed(team) {
-    const pairs = subPairs(team);
+    const pairs = subPairs(team).filter(p => !p.ex); // FIVB 15.7: exceptional ones do not count
     return pairs.length + pairs.filter(p => p.returned).length;
 }
 
@@ -2233,16 +2288,37 @@ function subCapBlockReason(team) {
         : `Substitution limit reached — ${cap} per team per set (FIVB 15.1).`;
 }
 
+// Why this player may not come on, or null. Read from the log, so undo needs nothing extra.
+function outReason(team, player) {
+    const id = team === 1 ? state.team1OriginalId : state.team2OriginalId;
+    const gone = test => state.log.some(e => e.t === id && test(e));
+    if (gone(e => e.k === 'card' && e.who === player && e.c === 'D')) return `#${player} is disqualified for the match (FIVB 21.3.3).`;
+    if (gone(e => e.k === 'card' && e.who === player && e.c === 'E' && e.set === state.currentSet)) return `#${player} is expelled for this set (FIVB 21.3.2).`;
+    if (gone(e => e.k === 'sub' && e.out === player && e.ex)) return `#${player} left by exceptional substitution and cannot play again in this match (FIVB 15.7).`;
+    return null;
+}
+
 // Why this substitution is illegal, or null if it is legal. Player numbers are strings
 // everywhere (setup parses them with .split(',').map(n => n.trim())) and dataset.player is a
 // string too, but normalise anyway: a strict-equality mismatch here would fail OPEN silently.
 function substitutionBlockReason(team, rotationIndex, newPlayer) {
     const rotation = team === 1 ? state.team1Rotation : state.team2Rotation;
+    const subs = team === 1 ? state.team1Subs : state.team2Subs;
     const pairs = subPairs(team);
     const current = String(rotation[rotationIndex]);
     const incoming = String(newPlayer);
 
     if (incoming === current) return null; // no-op, nothing to police
+    if (isLiberoReturn(team, rotationIndex, incoming)) return null; // the libero going off: not a substitution (FIVB 19)
+    if (rotation.includes(incoming)) return `#${incoming} is already on court.`; // a starter can come on elsewhere under 15.7
+    // Off court only because the libero covers them: brought on elsewhere, they would be on court
+    // twice once the libero leaves.
+    const liberoIn = team === 1 ? state.team1LiberoIn : state.team2LiberoIn;
+    if (String(subs[liberoIn]?.original) === incoming) {
+        return `#${incoming} is covered by the libero at position ${liberoIn + 1} and can only return there.`;
+    }
+    const out = outReason(team, incoming);
+    if (out) return out;
 
     // The slot may be held by the LIBERO, who is not a party to any substitution pair. Treating
     // that as an ordinary substitution would file a pair naming the libero as the starter — see
@@ -2279,15 +2355,39 @@ function substitutionBlockReason(team, rotationIndex, newPlayer) {
     return subCapBlockReason(team);
 }
 
+// Who may come on here without the exception below. For the libero's slot: the player they cover.
+function legalSubs(team, rotationIndex) {
+    const [rotation, players, libero] = team === 1
+        ? [state.team1Rotation, state.team1Players, state.team1Libero]
+        : [state.team2Rotation, state.team2Players, state.team2Libero];
+    return players.filter(p => p !== libero && !rotation.includes(p) && !substitutionBlockReason(team, rotationIndex, p));
+}
+
+// FIVB 15.7: who may come on for a player who cannot continue when no legal substitute is left.
+// Anyone off court except the libero and the player the libero is covering. Also offered beside a
+// single legal one: that is usually the starter a substitute replaced, who may have gone off injured.
+function exceptionalSubs(team, rotationIndex) {
+    const [rotation, players, subs, libero, liberoIn] = team === 1
+        ? [state.team1Rotation, state.team1Players, state.team1Subs, state.team1Libero, state.team1LiberoIn]
+        : [state.team2Rotation, state.team2Players, state.team2Subs, state.team2Libero, state.team2LiberoIn];
+    if (rotation[rotationIndex] === libero) return [];
+    const legal = legalSubs(team, rotationIndex);
+    if (legal.length > 1) return [];
+    return players.filter(p => p !== libero && !rotation.includes(p) && !outReason(team, p)
+        && !legal.includes(p) && p !== subs[liberoIn]?.original);
+}
+
 // Writes the pair record for a substitution already cleared by substitutionBlockReason().
-function recordSubstitution(team, rotationIndex, newPlayer) {
+function recordSubstitution(team, rotationIndex, newPlayer, exceptional) {
     const rotation = team === 1 ? state.team1Rotation : state.team2Rotation;
     const pairs = subPairs(team);
     const current = String(rotation[rotationIndex]);
     const incoming = String(newPlayer);
 
     const openForCurrent = pairs.find(p => p.sub === current && !p.returned);
-    if (openForCurrent && incoming === openForCurrent.starter) {
+    if (exceptional) {
+        pairs.push({ starter: current, sub: incoming, returned: false, ex: true });
+    } else if (openForCurrent && incoming === openForCurrent.starter) {
         openForCurrent.returned = true; // starter re-enters: the pair's second entry
     } else {
         pairs.push({ starter: current, sub: incoming, returned: false });
@@ -2320,7 +2420,6 @@ function liberoSlotBlockReason(team, rotationIndex, newPlayer) {
     const libero = team === 1 ? state.team1Libero : state.team2Libero;
 
     if (!libero || String(rotation[rotationIndex]) !== String(libero)) return null;
-    if (isLiberoReturn(team, rotationIndex, newPlayer)) return null; // the libero going back off
 
     const covered = subs[rotationIndex] && subs[rotationIndex].original;
     return covered
@@ -2328,7 +2427,9 @@ function liberoSlotBlockReason(team, rotationIndex, newPlayer) {
         : 'The libero is on court here — take the libero off first, then substitute.';
 }
 
-function showSubModal(team, position) {
+function showSubModal(team, position, exceptional = false) {
+    currentSubTeam = team;
+    currentSubPosition = position;
     const modal = document.getElementById('subModal');
     const optionsContainer = document.getElementById('subOptions');
     const currentPlayerEl = document.getElementById('subCurrentPlayer');
@@ -2342,7 +2443,12 @@ function showSubModal(team, position) {
     const currentPlayer = rotation[rotationIndex];
 
     const isBackRow = [1, 5, 6].includes(position);
+    const legal = legalSubs(team, rotationIndex);
+    const spare = exceptionalSubs(team, rotationIndex);
+    const currentOut = outReason(team, currentPlayer);
+    if (currentOut && !legal.length && spare.length) exceptional = true;
 
+    document.getElementById('subModalTitle').textContent = exceptional ? 'Exceptional Substitution' : 'Substitute Player';
     currentPlayerEl.textContent = `Current: #${currentPlayer} (Position ${position}${isBackRow ? ' - Back Row' : ' - Front Row'})`;
 
     const playersOnCourt = [...rotation];
@@ -2374,13 +2480,14 @@ function showSubModal(team, position) {
 
     const fragment = document.createDocumentFragment();
 
-    if (subs[rotationIndex] && currentPlayer !== subs[rotationIndex].original) {
+    if (exceptional) {
+        spare.forEach(player => fragment.appendChild(makeSubEl(player, [], { 'data-exceptional': 'true' })));
+    }
+
+    if (!exceptional && subs[rotationIndex] && currentPlayer !== subs[rotationIndex].original) {
         const original = subs[rotationIndex].original;
-        // A libero going back off is not a substitution, so it is never rule- or cap-checked.
         // A starter returning IS an entry (FIVB 15.1) and can be blocked by the cap.
-        const reason = isLiberoReturn(team, rotationIndex, original)
-            ? null
-            : substitutionBlockReason(team, rotationIndex, original);
+        const reason = substitutionBlockReason(team, rotationIndex, original);
         if (reason) {
             noteLockReason(reason);
             fragment.appendChild(makeSubEl(original, ['return-player', 'disabled'], { title: reason }));
@@ -2389,9 +2496,13 @@ function showSubModal(team, position) {
         }
     }
 
-    if (libero && !playersOnCourt.includes(libero)) {
+    if (!exceptional && libero && !playersOnCourt.includes(libero)) {
         const teamIsServing = state.serving === team;
-        if (isBackRow && !(position === 1 && teamIsServing)) {
+        const barred = currentOut || outReason(team, libero);
+        if (barred) {
+            if (!currentOut) noteLockReason(barred);
+            fragment.appendChild(makeSubEl(libero, ['libero', 'disabled'], { title: barred }));
+        } else if (isBackRow && !(position === 1 && teamIsServing)) {
             // Back-row spot the libero may occupy. Position 1 is allowed while receiving;
             // only barred when this team is serving (the libero cannot serve, FIVB 19.3.1.3).
             fragment.appendChild(makeSubEl(libero, ['libero'], { 'data-is-libero': 'true', title: 'Libero' }));
@@ -2405,7 +2516,7 @@ function showSubModal(team, position) {
     // Every element below is a real substitution — the libero was already handled above and
     // is skipped on the first line, so none of the v4.21 rule/cap gating can touch it.
     availableSubs.forEach(player => {
-        if (player === libero) return;
+        if (exceptional || player === libero) return;
         if (subs[rotationIndex] && player === subs[rotationIndex].original) return;
 
         // v4.21: FIVB 15.6.1 / 15.6.2 pair lock + the per-set substitution cap.
@@ -2414,20 +2525,6 @@ function showSubModal(team, position) {
             noteLockReason(reason);
             fragment.appendChild(makeSubEl(player, ['disabled'], { title: reason }));
             return;
-        }
-
-        // Structural guard, not a rule: `player` can also be off court because the LIBERO is
-        // covering their slot, which leaves a subs[] entry but creates no substitution pair.
-        // Bringing them on elsewhere would duplicate them the moment the libero is evicted.
-        const subEntry = Object.entries(subs).find(([idx, sub]) => sub.original === player);
-        if (subEntry) {
-            const [subIdx] = subEntry;
-            if (parseInt(subIdx) !== rotationIndex) {
-                const posReason = `#${player} is covered by the libero at position ${parseInt(subIdx) + 1} and can only return there.`;
-                noteLockReason(posReason);
-                fragment.appendChild(makeSubEl(player, ['disabled'], { title: posReason }));
-                return;
-            }
         }
         fragment.appendChild(makeSubEl(player, []));
     });
@@ -2453,12 +2550,23 @@ function showSubModal(team, position) {
         if (cap != null) {
             lines.push(`Substitutions: ${subEntriesUsed(team)} of ${cap} used${atLimit ? ' — limit reached' : ''}`);
         }
-        if (lockReason) lines.push(lockReason);
+        if (currentOut) lines.push(`${currentOut} They must be substituted now.`);
+        else if (lockReason) lines.push(lockReason);
+        if (exceptional) {
+            lines.push(`FIVB 15.7: this does not count toward the limit, and #${currentPlayer} cannot play again in this match.`);
+        } else if (spare.length) {
+            lines.push(legal.length
+                ? `If neither #${currentPlayer} nor #${legal[0]} can play, make an exceptional substitution (FIVB 15.7).`
+                : `No legal substitute is left for #${currentPlayer}. If they are injured or ill, make an exceptional substitution (FIVB 15.7).`);
+        } else if (currentOut && !legal.length) {
+            lines.push('Nobody can come on: the team is incomplete (FIVB 6.4.3).');
+        }
         // escapeHtml per line: reasons interpolate jersey numbers, which are user-entered.
         noteEl.innerHTML = lines.map(escapeHtml).join('<br>');
         noteEl.classList.toggle('at-limit', atLimit);
         noteEl.classList.toggle('hidden', lines.length === 0);
     }
+    document.getElementById('subExceptional')?.classList.toggle('hidden', exceptional || !spare.length);
 
     modal.classList.remove('hidden');
 }
@@ -2467,8 +2575,20 @@ function handleSubSelect(e) {
     const player = e.target.dataset.player;
     const isLibero = e.target.dataset.isLibero === 'true';
 
-    makeSubstitution(currentSubTeam, currentSubPosition, player, isLibero);
+    makeSubstitution(currentSubTeam, currentSubPosition, player, isLibero, e.target.dataset.exceptional === 'true');
     closeSubModal();
+}
+
+// A player who is out but back on court (the libero who covered them left) must be replaced.
+// Quiet when nobody can come on, or every later point would open a dialog with nothing to choose.
+function askForSubstitute() {
+    if (state.matchOver || !document.getElementById('deciderSwitchModal').classList.contains('hidden')) return;
+    for (const team of [1, 2]) {
+        const rotation = team === 1 ? state.team1Rotation : state.team2Rotation;
+        const index = rotation.findIndex((p, i) => outReason(team, p)
+            && (legalSubs(team, i).length || exceptionalSubs(team, i).length));
+        if (index !== -1) return showSubModal(team, index + 1);
+    }
 }
 
 // A libero may cover a substitute: when they leave, the substitution underneath is still on.
@@ -2477,7 +2597,7 @@ function endReplacement(subs, index) {
     else delete subs[index];
 }
 
-function makeSubstitution(team, position, newPlayer, isLibero) {
+function makeSubstitution(team, position, newPlayer, isLibero, exceptional) {
     const rotation = team === 1 ? state.team1Rotation : state.team2Rotation;
     const subs = team === 1 ? state.team1Subs : state.team2Subs;
 
@@ -2488,6 +2608,7 @@ function makeSubstitution(team, position, newPlayer, isLibero) {
     // team is serving). While receiving, position 1 is a legal back-row spot: the side-out
     // rotation carries the libero off it before this team ever serves. The UI gates it too.
     if (isLibero && rotationIndex === 0 && state.serving === team) return;
+    if (isLibero && (outReason(team, newPlayer) || outReason(team, currentPlayer))) return;
     // Read before anything changes: afterwards the slot no longer holds the libero.
     const liberoMove = isLibero || isLiberoReturn(team, rotationIndex, newPlayer);
 
@@ -2498,21 +2619,18 @@ function makeSubstitution(team, position, newPlayer, isLibero) {
     // so neither is rule-checked, recorded, or counted against the cap.
     if (!liberoMove) {
         if (String(newPlayer) === String(currentPlayer)) return; // no-op
-        const blocked = substitutionBlockReason(team, rotationIndex, newPlayer);
-        if (blocked) {
+        const allowed = exceptional
+            ? exceptionalSubs(team, rotationIndex).includes(newPlayer)
+            : !substitutionBlockReason(team, rotationIndex, newPlayer);
+        if (!allowed) {
             track('substitution_blocked', { team, set: state.currentSet });
             return;
         }
-        // Structural guard mirroring showSubModal(): the incoming player is still recorded as
-        // the original of a libero replacement elsewhere on court, so bringing them on here
-        // would duplicate them when that libero is evicted.
-        const occupied = Object.entries(subs).find(([idx, sub]) => String(sub.original) === String(newPlayer));
-        if (occupied && parseInt(occupied[0]) !== rotationIndex) return;
     }
 
     // After every guard, before any change: a refused action must not leave an undo step.
     pushSnapshot();
-    if (!liberoMove) recordSubstitution(team, rotationIndex, newPlayer);
+    if (!liberoMove) recordSubstitution(team, rotationIndex, newPlayer, exceptional);
 
     let subType;
     if (isLibero) {
@@ -2523,6 +2641,9 @@ function makeSubstitution(team, position, newPlayer, isLibero) {
         }
         subs[rotationIndex] = { original: currentPlayer, under: subs[rotationIndex] };
         subType = 'libero';
+    } else if (exceptional) {
+        delete subs[rotationIndex]; // the player leaving is out for the match: nobody returns here
+        subType = 'exceptional';
     } else if (subs[rotationIndex] && subs[rotationIndex].original === newPlayer) {
         endReplacement(subs, rotationIndex);
         if (team === 1 && state.team1LiberoIn === rotationIndex) {
@@ -2539,7 +2660,7 @@ function makeSubstitution(team, position, newPlayer, isLibero) {
     }
 
     rotation[rotationIndex] = newPlayer;
-    logEvent(liberoMove ? 'lib' : 'sub', team, { in: newPlayer, out: currentPlayer });
+    logEvent(liberoMove ? 'lib' : 'sub', team, { in: newPlayer, out: currentPlayer, ...(exceptional && { ex: 1 }) });
     track('substitution', { team, type: subType, set: state.currentSet });
     updateDisplay();
 }
@@ -2610,7 +2731,8 @@ function showHistoryModal() {
     if (history.length === 0) {
         listEl.innerHTML = '<p class="history-empty">No completed matches yet.</p>';
     } else {
-        listEl.innerHTML = history.map(entry => {
+        const hasSheet = document.getElementById('sheetModal'); // not in a page older than this script
+        listEl.innerHTML = history.map((entry, i) => {
             const date = new Date(entry.finishedAt);
             const dateStr = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
             const timeStr = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -2632,6 +2754,7 @@ function showHistoryModal() {
                         <span class="history-team-name">${escapeHtml(entry.team2Name)}</span>
                     </div>
                     <div class="history-set-scores">${setsHTML}</div>
+                    ${entry.record && hasSheet ? `<button type="button" class="btn btn-secondary btn-sm" data-sheet="${i}" aria-label="Match sheet, ${escapeHtml(entry.team1Name)} against ${escapeHtml(entry.team2Name)}">Match Sheet</button>` : ''}
                 </div>`;
         }).join('');
     }
@@ -2647,6 +2770,331 @@ function updateHistoryButton() {
     const btn = document.getElementById('historyBtn');
     if (!btn) return;
     btn.style.display = loadMatchHistory().length > 0 ? '' : 'none';
+}
+
+// ── Match sheet (v4.35) ──────────────────────────────────────────────────
+// matchRecord() is a finished match in one plain object, teams as 'A' and 'B'. Match History keeps it,
+// and it is all that buildSheet(), the CSV and the JSON read, so an old match prints like the current one.
+function matchRecord() {
+    const [a, b] = state.team1OriginalId === 'A' ? [1, 2] : [2, 1];
+    const team = n => ({
+        name: state[`team${n}Name`], players: state[`team${n}Players`],
+        captain: state[`team${n}Captain`], libero: state[`team${n}Libero`]
+    });
+    return {
+        format: 1, app: APP_VERSION, info: state.sheetInfo,
+        matchType: state.matchType, rules: getRules(), partial: state.partial,
+        startedAt: state.matchStartedAt,
+        teams: { A: team(a), B: team(b) },
+        sets: state.setHistory.map(s => ({ a: s[`team${a}Score`], b: s[`team${b}Score`], startedAt: s.startedAt, endedAt: s.endedAt })),
+        log: state.log
+    };
+}
+
+// The score with the acting team's points first, as a scorer writes it.
+const ownScore = (e, team) => (team === 'A' ? `${e.a}:${e.b}` : `${e.b}:${e.a}`);
+const pointsOf = (e, team) => (team === 'A' ? e.a : e.b);
+
+// What a scorer would have on paper, from the record alone. The rules it follows are in the scorer's
+// manual that FIVB and USA Volleyball publish for international matches.
+function buildSheet(record) {
+    const remarks = [], sanctions = [];
+    const { regularSetPoints, finalSetPoints } = record.rules;
+    if (regularSetPoints !== 25 || finalSetPoints !== 15) remarks.push(`Sets to ${regularSetPoints} points, deciding set to ${finalSetPoints}.`);
+    if (record.partial) remarks.push('The app was updated during this match. Earlier actions are not on this sheet.');
+    else if (!record.log.some(e => e.k === 'lineup')) remarks.push('Kept without player lists.');
+
+    const sets = Array.from({ length: record.matchType }, (_, i) => buildSheetSet(record, i + 1, remarks, sanctions));
+    const total = (team, key) => sets.reduce((n, s) => n + (s.played ? s[team][key] : 0), 0);
+    const sum = Object.fromEntries(['A', 'B'].map(t => [t, Object.fromEntries(['T', 'S', 'W', 'P'].map(k => [k, total(t, k)]))]));
+    return { sets, sanctions, remarks, sum };
+}
+
+function buildSheetSet(record, set, remarks, sanctions) {
+    const events = record.log.filter(e => e.set === set);
+    const points = events.filter(e => e.k === 'pt');
+    const result = record.sets[set - 1];
+    const other = team => (team === 'A' ? 'B' : 'A');
+    // The deciding set writes the team on the left at the court change twice.
+    const left = !result ? null : (events.find(e => e.k === 'sides') ?? points[0])?.l ?? 'A';
+    const total = { A: result?.a ?? 0, B: result?.b ?? 0 };
+    // Without every point of the set nobody knows who served when.
+    const whole = points.length > 0 && points.length === total.A + total.B;
+
+    const section = team => ({ team, touts: [], pens: [], cols: Array.from({ length: 6 }, () => ({ no: null, out: false, subs: [], rounds: [] })) });
+    // The team that starts the deciding set on the left is written twice: before and after the court change.
+    const sections = [section(left), section(left && other(left)), ...(set === record.matchType ? [section(left)] : [])];
+    let change = null; // that team's points at the court change
+    // Lineups, substitutions and timeouts before the change go into both of its sections.
+    const sectionsOf = team => (team !== left ? [sections[1]] : sections.length < 3 ? [sections[0]] : change === null ? [sections[0], sections[2]] : [sections[2]]);
+
+    const turn = { A: 0, B: 0 }; // rotations so far: column I to VI is turn % 6
+    const box = team => (sectionsOf(team)[0].cols[turn[team] % 6].rounds[Math.floor(turn[team] / 6)] ??= {});
+    const court = { A: [], B: [] }; // who holds each column; a libero only covers them
+    let last = null;
+
+    for (const e of events) {
+        const { t } = e, at = `Set ${set}, ${t} ${t && ownScore(e, t)}`;
+        const col = court[t]?.indexOf(e.out);
+        if (e.k === 'lineup') {
+            for (const team of ['A', 'B']) {
+                court[team] = [...e[team]];
+                sectionsOf(team).forEach(s => e[team].forEach((no, i) => { s.cols[i].no = no; }));
+            }
+        } else if (e.k === 'pt') {
+            if (whole) {
+                if (!last) box(other(e.sv)).x = true; // it rotates before its first serve
+                else if (last.t !== e.sv) box(last.t).v = pointsOf(last, last.t); // the serve was corrected
+                // Serving on through the court change: ticked before it already, so not again.
+                const goesOn = e.sv === left && sections[0].cols[turn[left] % 6].rounds[Math.floor(turn[left] / 6)]?.tick;
+                if (!goesOn) box(e.sv).tick = true;
+                if (t !== e.sv) {
+                    box(e.sv).v = pointsOf(e, e.sv);
+                    turn[t]++;
+                }
+            }
+            if (e.pen) sectionsOf(t)[0].pens.push(pointsOf(e, t));
+            last = e;
+        } else if (e.k === 'to') {
+            sectionsOf(t).forEach(s => s.touts.push(ownScore(e, t)));
+        } else if (e.k === 'sides') {
+            change = pointsOf(e, left);
+        } else if (e.k === 'serve' && e.a + e.b) {
+            remarks.push(`${at}: serve given to ${t} by the referee.`);
+        } else if (e.k === 'card' || e.k === 'delay') {
+            // A jersey can be a letter: "#D" is a player, "D" a delay, "C" the coach.
+            const who = e.who ? e.who.replace(/^(?=.*\D)/, '#') : e.staff ?? 'D';
+            sanctions.push({ c: e.c, who, team: t, set, at: ownScore(e, t) });
+        } else if (e.k === 'sub') {
+            if (e.ex) remarks.push(`${at}: exceptional substitution, #${e.out} out, #${e.in} in.`);
+            if (col < 0) continue;
+            court[t][col] = e.in;
+            for (const { cols: { [col]: c } } of sectionsOf(t)) {
+                const sub = c.subs.find(s => s.no === e.out && !s.off);
+                if (e.ex) { // someone who came on that way has no box: they are in the remarks only
+                    if (sub) sub.out = true;
+                    else if (c.no === e.out) c.out = true;
+                }
+                else if (sub && sub.for === e.in) sub.off = ownScore(e, t);
+                else c.subs.push({ no: e.in, for: e.out, on: ownScore(e, t) });
+            }
+        }
+    }
+
+    if (whole) {
+        // Each team's last points are circled: the winner's in the box of its server, or of the player
+        // who would serve next; the loser's where they already are.
+        const winner = total.A > total.B ? 'A' : 'B';
+        box(winner).v = total[winner];
+        for (const team of ['A', 'B']) {
+            const final = sections.filter(s => s.team === team)
+                .map(s => s.cols[turn[team] % 6].rounds[Math.floor(turn[team] / 6)]).filter(b => b && 'v' in b).pop();
+            if (final) final.last = true;
+        }
+    }
+    sections.forEach((s, i) => {
+        s.from = i === 2 ? (change ?? total[left] ?? 0) + 1 : 1;
+        s.to = i === 0 && sections.length === 3 && change !== null ? change : total[s.team] ?? 0;
+    });
+
+    const count = (kind, team) => events.filter(e => e.k === kind && e.t === team && !e.ex).length;
+    const stats = team => ({ T: count('to', team), S: count('sub', team), W: total[team] > total[other(team)] ? 1 : 0, P: total[team] });
+    return {
+        set, played: !!result, decider: set === record.matchType, sections, change,
+        serves: whole ? points[0].sv : null,
+        startedAt: result?.startedAt, endedAt: result?.endedAt,
+        A: stats('A'), B: stats('B')
+    };
+}
+
+// The sheet as HTML, laid out like the international one: a section for each team in each set, then
+// sanctions, results and signatures. Every value a referee typed goes through esc().
+function renderSheet(record) {
+    const { sets, sanctions, remarks, sum } = buildSheet(record);
+    const esc = v => escapeHtml(v ?? '');
+    const name = t => esc(record.teams[t]?.name);
+    const ring = (v, on) => (on ? `<i class="ms-ring">${esc(v)}</i>` : esc(v));
+    const clock = at => (at ? new Date(at).toLocaleTimeString('sv', { hour: '2-digit', minute: '2-digit' }) : '');
+    const mins = (from, to) => (from && to ? Math.round((to - from) / 60000) : null);
+    const row = (cells, tag = 'td') => `<tr>${cells.map(c => `<${tag}>${c}</${tag}>`).join('')}</tr>`;
+
+    // Scored points are struck, a penalty's is circled too, and what was never reached is crossed out.
+    const pointsGrid = (s, set) => {
+        const cols = set.decider ? 3 : 4;
+        const rows = Math.max(set.decider ? 10 : 12, Math.ceil(s.to / cols));
+        return Array.from({ length: cols }, (_, c) => {
+            const cells = Array.from({ length: rows }, (_, r) => c * rows + r + 1);
+            const mark = (list, cls) => list.map(n => `<i class="${cls}${s.pens.includes(n) ? ' ms-ring' : ''}">${n}</i>`).join('');
+            if (!set.played) return `<div>${mark(cells, '')}</div>`;
+            const unused = list => (list.length
+                ? `<div class="ms-unused" style="flex-grow:${list.length}"><svg viewBox="0 0 10 10" preserveAspectRatio="none"><path d="M0 0H10L0 10H10Z"/></svg>${mark(list, '')}</div>` : '');
+            return `<div>${unused(cells.filter(n => n < s.from))}${mark(cells.filter(n => n >= s.from && n <= s.to), 'ms-cut')}${unused(cells.filter(n => n > s.to))}</div>`;
+        }).join('');
+    };
+
+    const teamSection = (s, set, i) => {
+        const half = Math.ceil(Math.max(set.decider ? 6 : 8, ...s.cols.map(c => c.rounds.length)) / 2);
+        const wide = (value, cls = '') => `<tr class="${cls}">${s.cols.map(c => `<td colspan="2">${value(c)}</td>`).join('')}</tr>`;
+        const stack = value => c => c.subs.map(value).join('<br>');
+        const service = (c, n) => {
+            const r = c.rounds[n - 1];
+            return `<td class="ms-serve"><small class="${r?.tick ? 'ms-cut' : ''}">${n}</small>${r?.x ? 'X' : ''}${r && 'v' in r ? ring(r.v, r.last) : ''}</td>`;
+        };
+        const serves = letter => (set.serves && (set.serves === s.team) === (letter === 'S') ? ring(letter, true) : letter);
+        const touts = Array.from({ length: Math.max(2, s.touts.length) }, (_, n) => `<span>${s.touts[n] ?? ':'}</span>`).join('');
+        const when = i === 0 ? `<span>Start ${clock(set.startedAt)}</span>` : i === 1 ? `<span>End ${clock(set.endedAt)}</span>` : '';
+        return `<div class="ms-section">
+            <div class="ms-head"><b>${name(s.team)}</b>${s.team ? ring(s.team, true) : ''}
+                ${i === 2 ? `<span>Points at change ${set.change ?? ''}</span>` : `<span>${serves('S')} ${serves('R')}</span>`}${when}</div>
+            <table><thead><tr>${['I', 'II', 'III', 'IV', 'V', 'VI'].map(n => `<th colspan="2" scope="col">${n}</th>`).join('')}</tr></thead><tbody>
+                ${wide(c => ring(c.no, c.out), 'ms-starters')}
+                ${wide(stack(x => ring(x.no, x.off || x.out)))}
+                ${wide(c => stack(x => x.on)(c) || ':')}
+                ${wide(c => stack(x => x.off ?? ':')(c) || ':')}
+                ${Array.from({ length: half }, (_, r) => `<tr>${s.cols.map(c => service(c, r + 1) + service(c, r + 1 + half)).join('')}</tr>`).join('')}
+            </tbody></table>
+            <div class="ms-points"><div class="ms-grid">${pointsGrid(s, set)}</div><div class="ms-touts"><b>T</b>${touts}</div></div>
+        </div>`;
+    };
+
+    const setHtml = set => `<section class="ms-set${set.decider ? ' ms-decider' : ''}">
+        <h4>Set ${set.set}</h4>${set.sections.map((s, i) => (i === 2 ? '<h4>Change side</h4>' : '') + teamSection(s, set, i)).join('')}</section>`;
+
+    const sanctionRows = Array.from({ length: Math.max(8, sanctions.length) }, (_, i) => {
+        const s = sanctions[i];
+        return row(s ? [...['W', 'P', 'E', 'D'].map(c => (s.c === c ? esc(s.who) : '')), s.team, s.set, s.at] : Array(7).fill(''));
+    }).join('');
+
+    const played = sets.filter(s => s.played);
+    const durations = played.map(s => mins(s.startedAt, s.endedAt));
+    const setTime = durations.every(m => m !== null) ? durations.reduce((n, m) => n + m, 0) : null;
+    const start = played[0]?.startedAt ?? record.startedAt; // the first serve, not the line-ups before it
+    const end = played.at(-1)?.endedAt;
+    const resultRow = (label, A, B) => row([A.T, A.S, A.W, A.P, label, B.P, B.W, B.S, B.T]);
+    const winner = sum.A.W > sum.B.W ? 'A' : 'B';
+    const results = `<table class="ms-results"><thead>
+        <tr><th colspan="4">${name('A')} ${ring('A', true)}</th><th>Set</th><th colspan="4">${ring('B', true)} ${name('B')}</th></tr>
+        ${row(['T', 'S', 'W', 'P', '(minutes)', 'P', 'W', 'S', 'T'], 'th')}</thead><tbody>
+        ${sets.map(s => (s.played ? resultRow(`${s.set} (${mins(s.startedAt, s.endedAt) ?? ''})`, s.A, s.B) : resultRow(s.set, {}, {}).replace(/undefined/g, ''))).join('')}
+        ${resultRow(`Total (${setTime ?? ''})`, sum.A, sum.B)}
+        <tr><td colspan="9">Start ${clock(start)} · End ${clock(end)} · Match ${mins(start, end) ?? ''} min</td></tr>
+        <tr><th colspan="9">Winner: ${name(winner)} ${Math.max(sum.A.W, sum.B.W)}:${Math.min(sum.A.W, sum.B.W)}</th></tr></tbody></table>`;
+
+    const roster = t => {
+        const { players, captain, libero } = record.teams[t];
+        const numbers = players.filter(p => p !== libero).map(p => ring(p, p === captain)).join(' ');
+        return `<div><h4>${ring(t, true)} ${name(t)}</h4><p>${numbers || (captain ? ring(captain, true) : '')}</p>
+            <p>Libero: ${libero ? ring(libero, libero === captain) : '–'}</p></div>`;
+    };
+    const line = label => `<div class="ms-line">${label}</div>`;
+
+    // The page size is in here so that it applies only while a sheet is open: in styles.css it would turn
+    // every printed page of the site sideways, the guides included.
+    return `<style>@page { size: A4 landscape; margin: 6mm; }</style><div class="ms">
+        <header><b>Match sheet</b><span>Competition: ${esc(record.info.competition)}</span><span>Place: ${esc(record.info.place)}</span>
+            <span>Match no.: ${esc(record.info.number)}</span><span>Date: ${record.startedAt ? new Date(record.startedAt).toLocaleDateString('sv') : ''}</span></header>
+        <div class="ms-sets">${sets.map(setHtml).join('')}</div>
+        <div class="ms-bottom">
+            <div><h4>Sanctions</h4><table><thead>${row(['W', 'P', 'E', 'D', 'Team', 'Set', 'Score'], 'th')}</thead><tbody>${sanctionRows}</tbody></table>
+                <p>W warning, P penalty, E expulsion, D disqualification. A “D” in W or P is a delay.</p></div>
+            <div><h4>Results</h4>${results}</div>
+            <div class="ms-rosters">${roster('A')}${roster('B')}<p>The captain is circled.</p></div>
+            <div><h4>Remarks</h4><p class="ms-remarks">${remarks.map(esc).join('<br>')}</p>
+                ${['Captain A', 'Captain B', 'Scorer', '1st referee', '2nd referee'].map(line).join('')}</div>
+        </div>
+        <footer>Made with SpikeSheet. Not an official FIVB form.</footer>
+    </div>`;
+}
+
+let _sheet = null; // the record in #sheetModal
+
+function openSheet(record) {
+    _sheet = record;
+    document.querySelectorAll('[data-sheet-info]').forEach(input => { input.value = record.info[input.dataset.sheetInfo] || ''; });
+    document.getElementById('sheetModal').classList.remove('hidden');
+    drawSheet();
+    track('sheet_open', { sets: record.sets.length });
+}
+
+function drawSheet() {
+    const page = document.getElementById('sheetPage');
+    page.innerHTML = renderSheet(_sheet);
+    // Shrink to fit one A4 page. iPhones and iPads (the only ones with touch-callout) add their own margins
+    // and footer: 680 px of height fits and 690 does not. They also ignore @page and start with the paper
+    // upright, where only about 960 px fit across and the rest is cut off.
+    const sheet = page.querySelector('.ms');
+    const widest = CSS.supports('-webkit-touch-callout', 'none') ? 0.88 : 1;
+    sheet.style.zoom = Math.min(widest, 670 / (sheet.offsetHeight - 16)); // less its padding on screen
+}
+
+// A field saves when it loses focus, which closing the dialog or Ctrl+P does not do by itself.
+function saveOpenField() {
+    if (document.activeElement?.dataset.sheetInfo) document.activeElement.blur();
+}
+
+function closeSheet() {
+    saveOpenField();
+    document.getElementById('sheetModal').classList.add('hidden');
+    document.getElementById('sheetPage').innerHTML = '';
+}
+
+function saveSheetInfo(field, value) {
+    _sheet.info[field] = value.trim();
+    drawSheet();
+    if (!_sheet.startedAt) return; // before v3.07: nothing tells this match from another
+    // The match on screen and its history entry are two copies of one record.
+    if (_sheet.startedAt === state.matchStartedAt) {
+        state.sheetInfo = { ..._sheet.info };
+        saveState();
+    }
+    const history = loadMatchHistory();
+    const entry = history.find(e => e.record && e.record.startedAt === _sheet.startedAt);
+    if (!entry) return;
+    entry.record.info = _sheet.info;
+    if (!writeHistory(history)) showNotice('These details can’t be saved: storage full or blocked. They are on this sheet until you close it.');
+}
+
+const sheetFileName = () => {
+    const slug = text => [...text.toLowerCase()].slice(0, 30).join('').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+    return ['spikesheet', new Date(_sheet.startedAt || Date.now()).toLocaleDateString('sv'), slug(_sheet.teams.A.name), slug(_sheet.teams.B.name)].filter(Boolean).join('-');
+};
+
+function printSheet() {
+    const title = document.title;
+    document.title = sheetFileName(); // the name a browser gives the PDF
+    window.addEventListener('afterprint', () => { document.title = title; }, { once: true });
+    window.print();
+    track('sheet_export', { format: 'print' });
+}
+
+async function saveFile(name, type, text) {
+    const file = new File([text], name, { type });
+    // On a phone the share sheet can save, send or print it. A computer downloads it.
+    if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+        try { return await navigator.share({ files: [file] }); }
+        catch (err) { if (err.name === 'AbortError') return; }
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+function exportSheet(format) {
+    const [type, text] = format === 'csv' ? ['text/csv', matchCsv(_sheet)] : ['application/json', JSON.stringify(_sheet, null, 2)];
+    track('sheet_export', { format });
+    return saveFile(`${sheetFileName()}.${format}`, type, text);
+}
+
+function matchCsv(record) {
+    const name = team => record.teams[team]?.name; // not every action belongs to a team
+    // A typed name can start with = + - or @, which a spreadsheet would run as a formula.
+    const cell = v => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+    const time = at => new Date(at).toLocaleString('sv'); // Swedish dates sort: 2026-12-26 19:30:00
+    const rows = [['Set', 'Time', name('A'), name('B'), 'Event'],
+        ...record.log.map(e => [e.set, time(e.at), e.a, e.b, eventText(e, name)])];
+    return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n'); // the mark tells Excel it is UTF-8
 }
 
 // ── Changelog modal ──────────────────────────────────────────────────────
@@ -2826,7 +3274,7 @@ function maybeTriggerTechnicalTimeout() {
                 t1_score: state.team1Score, t2_score: state.team2Score });
             vibrateDevice([250]);
             SoundFX.play('techTimeout');
-            saveState();
+            updateDisplay();
             showTimeoutModal({ title: 'Technical Timeout', durationSec: TECH_TIMEOUT_DURATION });
             return;
         }
@@ -3543,7 +3991,7 @@ function shakeModal(contentEl) {
 }
 
 // ── Modal accessibility: focus trap, Escape, invoker-restore (Batch E / Task 4) ────────────
-// One shared utility for all ten modals rather than ten copies. Built on a MutationObserver
+// One shared utility for every modal rather than a copy each. Built on a MutationObserver
 // watching each modal's `class` attribute, NOT on edits inside the ten open/close functions —
 // confirmReturnToSetup() hides #setBreakModal and #deciderSwitchModal by calling
 // classList.add('hidden') DIRECTLY, bypassing their close functions on purpose (calling
@@ -3551,8 +3999,8 @@ function shakeModal(contentEl) {
 // functions would leak on exactly that path; an observer on the class attribute catches every
 // hide path for free and keeps this change additive rather than a refactor of match-flow code.
 
-const MODAL_IDS = ['subModal', 'timeoutModal', 'setBreakModal', 'deciderSwitchModal',
-    'returnToSetupModal', 'serveSwitchModal', 'historyModal', 'changelogModal',
+const MODAL_IDS = ['subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'deciderSwitchModal',
+    'returnToSetupModal', 'serveSwitchModal', 'historyModal', 'sheetModal', 'changelogModal',
     'settingsModal', 'feedbackModal'];
 
 // Escape policy. Invokes the existing close FUNCTION, never the `hidden` class directly —
@@ -3571,10 +4019,12 @@ const MODAL_IDS = ['subModal', 'timeoutModal', 'setBreakModal', 'deciderSwitchMo
 // their CANCEL functions only, never confirmReturnToSetup() / confirmServeSwitch().
 const MODAL_ESCAPE_CLOSERS = {
     subModal: closeSubModal,
+    cardModal: closeCardModal,
     timeoutModal: closeTimeoutModal,
     returnToSetupModal: closeReturnToSetupModal,
     serveSwitchModal: closeServeSwitchModal,
     historyModal: closeHistoryModal,
+    sheetModal: closeSheet,
     changelogModal: closeChangelogModal,
     settingsModal: closeSettingsModal,
     feedbackModal: closeFeedbackModal
@@ -3681,7 +4131,7 @@ function observeModalVisibility(modalEl) {
 }
 
 function onModalOpen(modalEl) {
-    _modalInvokerFor.set(modalEl.id, _lastModalInvoker || document.activeElement);
+    if (!_modalInvokerFor.has(modalEl.id)) _modalInvokerFor.set(modalEl.id, _lastModalInvoker || document.activeElement);
     _lastModalInvoker = null;
 
     // Focus the container, not the first control — lets a screen reader announce the dialog's
@@ -3694,6 +4144,15 @@ function onModalOpen(modalEl) {
 function onModalClose(modalEl) {
     const invoker = _modalInvokerFor.get(modalEl.id) || null;
     _modalInvokerFor.delete(modalEl.id);
+    // Another dialog is still open: focus stays in it. If this one opened it (a card, then the
+    // substitution it calls for), focus later goes back to where this one was opened from.
+    const next = document.querySelector('.modal:not(.hidden)');
+    if (next) {
+        const target = _modalInvokerFor.get(next.id);
+        if (!target || modalEl.contains(target)) _modalInvokerFor.set(next.id, invoker);
+        next.querySelector('.modal-content')?.focus();
+        return;
+    }
     if (isRestorableFocusTarget(invoker)) invoker.focus();
     // else: leave focus wherever the browser already put it. Never force it onto <body> — several
     // invokers legitimately have nowhere valid to return to (see isRestorableFocusTarget above),
@@ -3838,6 +4297,14 @@ function updatePrevRotationButtons() {
     if (btn2) btn2.style.display = state.lastStartingRotation2 ? '' : 'none';
 }
 
+// Why a player may not start this set, or null. With fewer than six left the team is incomplete
+// (FIVB 6.4.3): then nobody is blocked, so the match can still be recorded to its end.
+function lineupBlockReason(team, player) {
+    const [players, libero] = team === 1 ? [state.team1Players, state.team1Libero] : [state.team2Players, state.team2Libero];
+    if (players.filter(p => p !== libero && !outReason(team, p)).length < 6) return null;
+    return outReason(team, player);
+}
+
 function updateAvailablePlayers(team) {
     const container = document.getElementById(`availablePlayers${team}`);
     const players = team === 1 ? state.team1Players : state.team2Players;
@@ -3848,10 +4315,12 @@ function updateAvailablePlayers(team) {
     const usedPlayers = Object.values(rotation).filter(p => p !== null);
 
     container.innerHTML = '';
+    const reasons = [];
     players.forEach(player => {
         if (player === libero) return;
 
-        const isUsed = usedPlayers.includes(player);
+        const blocked = lineupBlockReason(team, player);
+        const isUsed = usedPlayers.includes(player) || !!blocked;
         const isCaptain = player === captain;
         const classes = ['available-player'];
         if (isUsed) classes.push('used');
@@ -3866,7 +4335,14 @@ function updateAvailablePlayers(team) {
         el.textContent = player;
         if (!isUsed) el.addEventListener('click', handlePlayerSelect);
         container.appendChild(el);
+        if (blocked) reasons.push(blocked);
     });
+    if (reasons.length) {
+        const note = document.createElement('p');
+        note.className = 'available-note';
+        note.textContent = reasons.join(' ');
+        container.appendChild(note);
+    }
 }
 
 function handlePositionClick(e) {
@@ -4064,6 +4540,7 @@ function resetMatchState() {
     state.matchDurationSec = null;
     state.log = [];
     state.partial = false;
+    state.sheetInfo = { competition: '', place: '', number: '' };
     _restoredRotationSetup = null;
 }
 
@@ -4119,9 +4596,40 @@ function pushSnapshot() {
     });
 }
 
+const STAFF = { C: 'coach', AC1: 'assistant coach 1', AC2: 'assistant coach 2', T: 'therapist', M: 'doctor' };
+const CARD_NAMES = { W: 'Yellow card (warning)', P: 'Red card (penalty)', E: 'Expulsion', D: 'Disqualification' };
+
+// One log entry as a sentence. `name` gives a team's name: a match from the history has its own.
+function eventText(e, name = id => (id === state.team1OriginalId ? state.team1Name : state.team2Name)) {
+    const team = name(e.t);
+    switch (e.k) {
+        case 'pt': return `Point ${team}${e.pen ? ' (penalty)' : ''}`;
+        case 'sub': return `${team} ${e.ex ? 'exceptional ' : ''}substitution: #${e.in} in, #${e.out} out`;
+        case 'lib': return `${team} libero replacement: #${e.in} in, #${e.out} out`;
+        case 'to': return `Timeout ${team}`;
+        case 'tto': return 'Technical timeout';
+        case 'serve': return `Serve changed to ${team}`;
+        case 'sides': return 'Teams changed sides';
+        case 'lineup': return `Starting lineups: ${name('A')} ${e.A.join(', ')}. ${name('B')} ${e.B.join(', ')}`;
+        case 'card': return `${CARD_NAMES[e.c]}: ${team} ${e.staff ? STAFF[e.staff] : `#${e.who}`}`;
+        case 'delay': return `Delay ${e.c === 'W' ? 'warning' : 'penalty'}: ${team}`;
+    }
+}
+
+// Built only while it is open. Scores are in the order of the teams on screen.
+function renderEventLog() {
+    if (!document.getElementById('eventLog')?.open) return;
+    document.getElementById('eventLogNote').textContent = `Newest first. Scores: ${state.team1Name} – ${state.team2Name}.`
+        + (state.partial ? ' Actions before the app was updated are not listed.' : '');
+    const flip = state.team1OriginalId === 'B';
+    document.getElementById('eventList').innerHTML = [...state.log].reverse()
+        .map(e => `<li><b>S${e.set} · ${flip ? e.b : e.a}–${flip ? e.a : e.b}</b> ${escapeHtml(eventText(e))}</li>`).join('');
+}
+
 // The match record. Teams are 'A'/'B' (their permanent OriginalId), never a side, so side swaps
 // need no remap. `l` is the team on the left court; `a`/`b` are the scores of teams A and B.
-// Kinds: pt (sv = who served), sub, lib, to, tto, serve, lineup, sides (deciding-set switch).
+// Kinds: pt (sv = who served, pen = from a penalty), sub (ex = exceptional), lib, to, tto, serve,
+// lineup, sides (deciding-set switch), card, delay (see giveSanction).
 function logEvent(k, side, extra) {
     const aIsLeft = state.team1OriginalId === 'A';
     state.log.push({
@@ -4136,9 +4644,11 @@ function logEvent(k, side, extra) {
     });
 }
 
-function addPoint(team) {
+// `sanction`: the [kind, entry] of a penalty against the other team, logged in the same undo step.
+function addPoint(team, sanction) {
     if (state.matchOver) return;
     pushSnapshot();
+    if (sanction) logEvent(sanction[0], team === 1 ? 2 : 1, sanction[1]);
 
     // v4.21 Task 9: stamp the set's first rally. Set AFTER the snapshot above, so undoing
     // the first point of a set correctly clears the stamp again.
@@ -4161,7 +4671,7 @@ function addPoint(team) {
 
     const previousServer = state.serving;
     // Before rotateTeam() and checkSetWin(): they can log a libero exit, change the set and swap sides.
-    logEvent('pt', team, { sv: previousServer === 1 ? state.team1OriginalId : state.team2OriginalId });
+    logEvent('pt', team, { sv: previousServer === 1 ? state.team1OriginalId : state.team2OriginalId, ...(sanction && { pen: 1 }) });
     state.serving = team;
 
     if (previousServer !== team) {
@@ -4176,6 +4686,116 @@ function addPoint(team) {
     updateDisplay();
     maybeTriggerDeciderSwitch();
     maybeTriggerTechnicalTimeout();
+    askForSubstitute();
+}
+
+// ── Cards and delays (FIVB 16.2, 21) — v4.34 ─────────────────────────────────────────
+// Log kinds: card { who: jersey } or { staff: code }, and delay (a team sanction, no person).
+// c: W warning, P penalty (point and serve to the opponent), E expulsion (set), D disqualification (match).
+const CARD_TYPES = ['W', 'P', 'E', 'D'];
+
+function giveSanction(team, kind, entry) {
+    if (state.matchOver) return;
+    track('sanction', { kind, type: entry.c, set: state.currentSet });
+    if (entry.c === 'P') return addPoint(team === 1 ? 2 : 1, [kind, entry]);
+    pushSnapshot();
+    logEvent(kind, team, entry);
+    updateDisplay();
+}
+
+function giveCard(team, person, c) {
+    giveSanction(team, 'card', { ...person, c });
+    const index = (team === 1 ? state.team1Rotation : state.team2Rotation).indexOf(person.who);
+    if ((c === 'E' || c === 'D') && index !== -1) showSubModal(team, index + 1);
+}
+
+function sanctionsOf(team, kind) {
+    const id = team === 1 ? state.team1OriginalId : state.team2OriginalId;
+    return state.log.filter(e => e.k === kind && e.t === id);
+}
+
+// Delay sanctions last the whole match: the first is a warning, every later one a penalty.
+const nextDelay = team => (sanctionsOf(team, 'delay').length ? 'P' : 'W');
+const giveDelay = team => giveSanction(team, 'delay', { c: nextDelay(team) });
+
+// The dialog: team, then person, then card. The picks live only while it is open.
+let _cardTeam = null;
+let _cardPerson = null;
+
+function openCardModal() {
+    _cardTeam = _cardPerson = null;
+    document.querySelectorAll('[data-card-team]').forEach(btn => {
+        btn.textContent = btn.dataset.cardTeam === '1' ? state.team1Name : state.team2Name;
+    });
+    renderCardModal();
+    document.getElementById('cardModal').classList.remove('hidden');
+}
+
+function closeCardModal() {
+    document.getElementById('cardModal').classList.add('hidden');
+}
+
+function pickCardTeam(team) {
+    _cardTeam = team;
+    _cardPerson = null;
+    const players = team === 1 ? state.team1Players : state.team2Players;
+    const number = document.getElementById('cardNumber'); // a match without player lists
+    number.value = '';
+    number.classList.toggle('hidden', players.length > 0);
+    document.getElementById('cardDelay').textContent = nextDelay(team) === 'W'
+        ? 'Delay warning' : `Delay penalty: point to ${team === 1 ? state.team2Name : state.team1Name}`;
+
+    const list = document.getElementById('cardPeople');
+    list.innerHTML = '';
+    const add = (person, text, label) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sub-option';
+        btn.textContent = text;
+        if (label) btn.setAttribute('aria-label', label);
+        btn.disabled = !nextCard(team, person); // already disqualified
+        btn.addEventListener('click', () => { _cardPerson = person; number.value = ''; renderCardModal(btn); });
+        list.appendChild(btn);
+    };
+    players.forEach(p => add({ who: p }, p, `Player ${p}`));
+    Object.entries(STAFF).forEach(([code, title]) => add({ staff: code }, code, title));
+    renderCardModal();
+}
+
+function renderCardModal(pressed) {
+    document.querySelectorAll('[data-card-team]').forEach(btn => btn.setAttribute('aria-pressed', btn.dataset.cardTeam === String(_cardTeam)));
+    document.querySelectorAll('#cardPeople .sub-option').forEach(btn => btn.setAttribute('aria-pressed', btn === pressed));
+    document.getElementById('cardWho').classList.toggle('hidden', !_cardTeam);
+    document.getElementById('cardWhat').classList.toggle('hidden', !_cardPerson);
+    if (!_cardPerson) {
+        document.getElementById('cardNote').textContent = '';
+        return;
+    }
+    const next = nextCard(_cardTeam, _cardPerson);
+    const earlier = cardsOf(_cardTeam, _cardPerson).map(e => `${CARD_NAMES[e.c]} in set ${e.set}`);
+    document.getElementById('cardNote').textContent = (earlier.length ? `Before: ${earlier.join(', ')}. ` : '')
+        + (next ? `Usual next step: ${CARD_NAMES[next].toLowerCase()}.` : '');
+    document.querySelectorAll('[data-card]').forEach(btn => btn.classList.toggle('suggested', btn.dataset.card === next));
+    if (pressed) document.getElementById('cardWhat').scrollIntoView({ block: 'nearest' });
+}
+
+// Every sanction ends here: say what was recorded, because a warning changes nothing else on screen.
+function confirmSanction(give) {
+    closeCardModal();
+    const from = state.log.length;
+    give();
+    const entry = state.log[from];
+    if (entry) showNotice(eventText(entry));
+}
+
+const cardsOf = (team, person) => sanctionsOf(team, 'card').filter(e => e.who === person.who && e.staff === person.staff);
+
+// The step rule 21 points to; the referee decides. One card warns the whole team, so nobody in it
+// is warned again. null: this person is already disqualified.
+function nextCard(team, person) {
+    const highest = Math.max(-1, ...cardsOf(team, person).map(e => CARD_TYPES.indexOf(e.c)));
+    const step = Math.max(highest + 1, sanctionsOf(team, 'card').length ? 1 : 0);
+    return CARD_TYPES[step] ?? null;
 }
 
 function checkSetWin() {
@@ -4235,7 +4855,8 @@ function checkSetWin() {
                 team2Sets: state.team2Sets,
                 winner: state.team1Sets > state.team2Sets ? state.team1Name : state.team2Name,
                 ...sideColors(),
-                setHistory: state.setHistory.map(s => ({ team1Score: s.team1Score, team2Score: s.team2Score, winner: s.winner }))
+                setHistory: state.setHistory.map(s => ({ team1Score: s.team1Score, team2Score: s.team2Score, winner: s.winner })),
+                record: matchRecord()
             });
             updateHistoryButton();
             endMatch();
@@ -4808,7 +5429,7 @@ function flashButtonLabel(id, label) {
     }, 1500);
 }
 
-const UNDO_LABELS = { pt: 'point', to: 'timeout', sub: 'substitution', lib: 'libero replacement', serve: 'serve change' };
+const UNDO_LABELS = { pt: 'point', to: 'timeout', sub: 'substitution', lib: 'libero replacement', serve: 'serve change', card: 'card', delay: 'delay sanction' };
 
 function undoLastAction() {
     if (state.pointHistory.length === 0) return;
@@ -4842,7 +5463,7 @@ function undoLastAction() {
         const history = loadMatchHistory();
         // An entry written before v4.33 has no startedAt.
         if (history[0] && history[0].startedAt === (undone.t ? state.matchStartedAt : undefined)) {
-            try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(1))); } catch (_) {}
+            writeHistory(history.slice(1));
             updateHistoryButton();
         }
         acquireWakeLock();
@@ -4882,6 +5503,8 @@ function updateRotationDisplay(team, rotation, captain, libero, isServing) {
 
         playerNumEl.textContent = playerNum;
         playerNumEl.classList.remove('captain');
+        const out = outReason(team, playerNum);
+        pos.classList.toggle('out', !!out);
         pos.classList.remove('server', 'libero-in');
         subIndicator.classList.remove('visible');
 
@@ -4900,7 +5523,7 @@ function updateRotationDisplay(team, rotation, captain, libero, isServing) {
             subIndicator.textContent = replaced;
             subIndicator.classList.add('visible');
         }
-        pos.setAttribute('aria-label', `Position ${rotationIndex + 1}: player ${playerNum}${replaced ? `, in for ${replaced}` : ''}`);
+        pos.setAttribute('aria-label', `Position ${rotationIndex + 1}: player ${playerNum}${replaced ? `, in for ${replaced}` : ''}${out ? ', must be replaced' : ''}`);
     });
 }
 
@@ -5036,6 +5659,7 @@ function updateDisplay() {
 
     team1TimelineEl.scrollLeft = team1TimelineEl.scrollWidth;
     team2TimelineEl.scrollLeft = team2TimelineEl.scrollWidth;
+    renderEventLog();
     saveState();
 }
 

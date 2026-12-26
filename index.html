@@ -139,7 +139,7 @@
             {
               "@type": "Question",
               "name": "Does this replace the official scoresheet?",
-              "acceptedAnswer": { "@type": "Answer", "text": "No. Treat it as a tracker and a second pair of eyes, not certified paperwork. For a sanctioned match the official sheet is still the official sheet." }
+              "acceptedAnswer": { "@type": "Answer", "text": "No. You can print a match sheet laid out like the international one, but it is your own record, not certified paperwork. For a sanctioned match the official sheet is still the official sheet." }
             }
           ]
         }
@@ -243,13 +243,13 @@
             </li>
             <li class="home-card reveal">
               <h3>Undo that survives a court swap</h3>
-              <p>Step back through any point, timeout, substitution or serve change. Swap ends
+              <p>Step back through any point, timeout, substitution, card or serve change. Swap ends
                 mid-set and undo still knows which side did what.</p>
             </li>
             <li class="home-card reveal">
-              <h3>A full-time graphic at the end</h3>
-              <p>Set-by-set box score, a point-by-point chart, and the story of the match —
-                longest run, biggest comeback, how often the lead changed.</p>
+              <h3>A match sheet you can print</h3>
+              <p>Every serve, substitution, timeout and card, laid out like the international
+                scoresheet. Print it, save it as a PDF, or export the match.</p>
             </li>
           </ul>
         </div>
@@ -354,8 +354,9 @@
             </details>
             <details class="home-faq-item">
               <summary>Does this replace the official scoresheet?</summary>
-              <p>No. Treat it as a tracker and a second pair of eyes, not certified paperwork. For
-                a sanctioned match the official sheet is still the official sheet.</p>
+              <p>No. You can print a match sheet laid out like the international one, but it is your
+                own record, not certified paperwork. For a sanctioned match the official sheet is
+                still the official sheet.</p>
             </details>
           </div>
         </div>
@@ -647,6 +648,8 @@
                     <div class="serve-indicator" id="serveIndicator" title="Click to switch service" tabindex="0" role="button">
                         <svg id="serveBall" class="serve-ball" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2c3 4.5 3 15.5 0 20"/><path d="M2.5 9c5 2.5 14 2.5 19 0"/><path d="M3.5 17c4.5-3.5 12.5-3.5 17 0"/></svg>
                     </div>
+                    <!-- In this column because a phone held sideways hides .controls. Hidden until app.js binds it. -->
+                    <button type="button" class="undo-btn hidden" id="cardsBtn" title="Cards and delays" aria-label="Cards and delays"><i class="card-ico y"></i><i class="card-ico r joined"></i></button>
                     <div class="vs">VS</div>
                     <div class="sets-score-center" id="setsScoreCenter"></div>
                 </div>
@@ -688,6 +691,12 @@
                         <div class="timeline-row" id="team2Timeline"></div>
                     </div>
                 </div>
+                <!-- Hidden until app.js binds it, like #cardsBtn: see "Keyboard access" in CLAUDE.md. -->
+                <details id="eventLog" class="event-log hidden">
+                    <summary>Match log</summary>
+                    <p id="eventLogNote" class="event-log-note"></p>
+                    <ol id="eventList" class="event-list" tabindex="0" role="region" aria-label="Match log"></ol>
+                </details>
             </div>
 
             
@@ -705,6 +714,7 @@
             <div id="finalScore" class="final-score"></div>
             <div class="result-actions">
                 <button id="shareResult" class="btn btn-secondary btn-xl">Share Result</button>
+                <button id="matchSheet" class="btn btn-secondary btn-xl hidden">Match Sheet</button>
                 <button id="undoMatchPoint" class="btn btn-secondary btn-xl hidden">Undo Last Point</button>
                 <button id="playAgain" class="btn btn-primary btn-xl">Play Again</button>
             </div>
@@ -717,7 +727,37 @@
             <p id="subCurrentPlayer"></p>
             <p id="subRuleNote" class="sub-rule-note hidden" role="status"></p>
             <div class="sub-options" id="subOptions"></div>
-            <button class="btn btn-secondary" id="cancelSub">Cancel</button>
+            <div class="confirm-buttons">
+                <button class="btn btn-secondary" id="cancelSub">Cancel</button>
+                <button class="btn btn-danger hidden" id="subExceptional">Exceptional</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="cardModal" class="modal hidden">
+        <div class="modal-content card-modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="cardModalTitle">
+            <h2 id="cardModalTitle">Cards &amp; Delays</h2>
+            <div class="card-teams" role="group" aria-label="Team">
+                <button type="button" class="card-pick" data-card-team="1"></button>
+                <button type="button" class="card-pick" data-card-team="2"></button>
+            </div>
+            <div id="cardWho" class="hidden">
+                <button type="button" id="cardDelay" class="card-pick card-delay"></button>
+                <h3 class="settings-section">Card for</h3>
+                <input type="text" id="cardNumber" class="card-number hidden" maxlength="3" autocomplete="off" placeholder="Player number" aria-label="Player number">
+                <div id="cardPeople" class="sub-options" role="group" aria-label="Person"></div>
+            </div>
+            <!-- Outside #cardWhat: a live region that is shown and filled together is often not announced. -->
+            <p id="cardNote" class="sub-rule-note" role="status"></p>
+            <div id="cardWhat" class="hidden">
+                <div class="card-types">
+                    <button type="button" class="card-pick" data-card="W"><i class="card-ico y"></i><span>Warning<small>No other effect</small></span></button>
+                    <button type="button" class="card-pick" data-card="P"><i class="card-ico r"></i><span>Penalty<small>Point and serve to opponent</small></span></button>
+                    <button type="button" class="card-pick" data-card="E"><i class="card-ico y"></i><i class="card-ico r joined"></i><span>Expulsion<small>Out for this set</small></span></button>
+                    <button type="button" class="card-pick" data-card="D"><i class="card-ico y"></i><i class="card-ico r"></i><span>Disqualification<small>Out for the match</small></span></button>
+                </div>
+            </div>
+            <button class="btn btn-secondary" id="closeCard">Cancel</button>
         </div>
     </div>
 
@@ -796,6 +836,26 @@
                  unnamed tab stop that a screen reader announces as a bare "group". -->
             <div id="historyList" class="history-list" tabindex="0" role="region" aria-labelledby="historyModalTitle"></div>
             <button class="btn btn-secondary" id="closeHistory">Close</button>
+        </div>
+    </div>
+
+    <div id="sheetModal" class="modal hidden">
+        <div class="modal-content sheet-modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="sheetModalTitle">
+            <h2 id="sheetModalTitle">Match Sheet</h2>
+            <div class="sheet-scroll" tabindex="0" role="region" aria-labelledby="sheetModalTitle">
+                <div class="sheet-fields">
+                    <label class="feedback-label">Competition <input type="text" data-sheet-info="competition" autocomplete="off"></label>
+                    <label class="feedback-label">Place <input type="text" data-sheet-info="place" autocomplete="off"></label>
+                    <label class="feedback-label">Match number <input type="text" data-sheet-info="number" autocomplete="off"></label>
+                </div>
+                <div id="sheetPage" class="sheet-page"></div>
+            </div>
+            <div class="confirm-buttons">
+                <button type="button" class="btn btn-primary" id="printSheet">Print</button>
+                <button type="button" class="btn btn-secondary" data-sheet-export="csv">CSV</button>
+                <button type="button" class="btn btn-secondary" data-sheet-export="json">JSON</button>
+                <button type="button" class="btn btn-secondary" id="closeSheet">Close</button>
+            </div>
         </div>
     </div>
 
@@ -899,7 +959,7 @@
 
     <div id="appNotice" class="app-notice"><span id="appNoticeText"></span><button type="button" id="appNoticeUndo" class="app-notice-btn hidden">Undo</button><button type="button" id="appNoticeClose" class="app-notice-btn" aria-label="Dismiss">&times;</button></div>
     <div id="appLive" class="sr-only" role="status" aria-live="polite"></div>
-    <footer class="credits">v4.33 | Created by Menon Pranto</footer>
+    <footer class="credits">v4.35 | Created by Menon Pranto</footer>
 
     <script src="app.js"></script>
     <script>

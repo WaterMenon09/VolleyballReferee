@@ -31,7 +31,8 @@ goes straight back to it — the homepage never gets in the way of a live game.
 - **Set management** - Automatic set progression (25 points, final set to 15)
 - **Win by 2** - Proper volleyball scoring rules enforced
 - **Visual score log** - Timeline showing point-by-point scoring history
-- **Undo** - Take back the last action (point, timeout, substitution, libero swap or serve change), also from the set break and the final result; works even after team swaps
+- **Match log** - Every point, substitution, timeout and card with its set and score
+- **Undo** - Take back the last action (point, timeout, substitution, libero swap, card or serve change), also from the set break and the final result; works even after team swaps
 
 ### Rotation System
 
@@ -52,11 +53,21 @@ goes straight back to it — the homepage never gets in the way of a live game.
   - Distinct green color for easy identification
 - **Sub tracking** - Small indicator shows original player for each substitution
 - **Volleyball rules** - Players can only return to their original position
+- **Exceptional substitution** - For an injured or sent-off player when no legal substitute is left
+
+### Cards and Delays
+
+- **Cards** - Warning, penalty, expulsion and disqualification for players and staff, with the usual next step marked
+- **Delays** - The first is a warning, every later one a penalty
+- **Consequences applied** - Penalties score the point and the serve; players who are sent off can't be picked again
 
 ### Match Results
 
 - **Final summary** - Set scores with total points across all sets
 - **Lead-margin charts** - Per-set score progression chart for both teams; trailing team dimmed at each segment
+- **Match sheet** - Print the match on one A4 page, laid out like the international scoresheet, or save it as a PDF; not an official FIVB form
+- **Export** - Every action of the match as CSV or JSON
+- **Match history** - The last 50 results, with the match sheets of the newest 20
 - **Match control** - Return to setup at any time during the match
 
 ### Additional Features

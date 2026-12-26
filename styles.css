@@ -298,7 +298,7 @@ body::after {
 
 /* ── Shared input skin (team inputs, settings numbers, feedback fields) ── */
 .team-input input, .settings-grid input[type="number"],
-#feedbackEmail, #feedbackMessage, #presetName, #importInput, .preset-select {
+#feedbackEmail, #feedbackMessage, #presetName, #importInput, .preset-select, .sheet-fields input {
     width: 100%;
     background: rgba(5, 13, 38, 0.45);
     border: 1px solid var(--stroke-2);
@@ -311,7 +311,7 @@ body::after {
     transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .team-input input:focus, .settings-grid input[type="number"]:focus,
-#feedbackEmail:focus, #feedbackMessage:focus, #presetName:focus, #importInput:focus, .preset-select:focus {
+#feedbackEmail:focus, #feedbackMessage:focus, #presetName:focus, #importInput:focus, .preset-select:focus, .sheet-fields input:focus {
     outline: none;
     border-color: var(--gold);
     background: rgba(5, 13, 38, 0.65);
@@ -1137,7 +1137,7 @@ textarea:focus-visible,
 .modal {
     position: fixed; inset: 0; z-index: var(--z-modal);
     display: flex; align-items: center; justify-content: center;
-    padding: var(--sp-4);
+    padding: var(--sp-4) max(var(--sp-4), env(safe-area-inset-right, 0px)) var(--sp-4) max(var(--sp-4), env(safe-area-inset-left, 0px));
     background: rgba(5, 13, 38, 0.62);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
@@ -2017,14 +2017,14 @@ textarea:focus-visible,
 
     .undo-btn,
     .swap-teams {
-        width: 40px;
-        height: 40px;
+        width: 44px;
+        height: 44px;
     }
 
     .serve-indicator {
         width: 56px;
-        height: 40px;
-        min-height: 40px;
+        height: 44px;
+        min-height: 44px;
     }
 
     .serve-ball {
@@ -2052,10 +2052,10 @@ textarea:focus-visible,
     }
 
     .timeout-btn {
-        width: 40px;
-        height: 40px;
-        min-width: 40px;
-        min-height: 40px;
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
     }
 
     .timeout-dots {
@@ -3411,6 +3411,207 @@ textarea:focus-visible,
 
 .sub-rule-note.at-limit {
     color: var(--error-text);
+}
+
+/* ── Cards, delays and the match log (v4.34) ─────────────────────────────── */
+/* A player who was sent off and is still on court. After .team1/.team2 .rotation-pos, whose colour it replaces. */
+.team .rotation-pos.out {
+    border-color: var(--error-text);
+    background: var(--error-bg);
+    color: var(--error-text);
+    text-decoration: line-through;
+}
+
+.available-note {
+    flex-basis: 100%;
+    font-size: 0.85rem;
+    color: var(--ink-65);
+}
+
+.card-teams, .card-types {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--sp-2);
+    margin-bottom: var(--sp-4);
+}
+
+.card-pick {
+    min-height: 48px;
+    min-width: 0;
+    display: flex; align-items: center; justify-content: center; gap: var(--sp-1);
+    padding: var(--sp-2);
+    background: var(--surface-2);
+    border: 1px solid var(--stroke-2);
+    border-radius: var(--r-sm);
+    font: 600 0.95rem/1.2 var(--font-body);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.card-pick:hover { background: var(--surface-3); }
+.card-pick:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.card-pick small { display: block; margin-top: 2px; font-weight: 400; font-size: 0.78rem; color: var(--ink-65); }
+.card-types .card-pick { justify-content: flex-start; text-align: left; }
+.card-types .card-pick span { margin-left: var(--sp-1); }
+.card-delay { width: 100%; }
+
+.card-pick[aria-pressed="true"],
+.card-pick.suggested,
+#cardPeople [aria-pressed="true"] { /* the id beats .sub-option's hover style, which iOS keeps after a tap */
+    border-color: var(--gold);
+    background: rgba(var(--gold-rgb), 0.15);
+}
+
+/* the dialog scrolls, so the list needs no scroller of its own */
+#cardPeople { grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); max-height: none; overflow: visible; }
+
+.sub-option:disabled { opacity: 0.35; cursor: default; }
+
+.card-number {
+    width: 100%;
+    min-height: 48px;
+    text-align: center;
+}
+
+.card-ico { flex: none; width: 14px; height: 20px; border-radius: 2px; background: #f5c842; }
+.card-ico.r { background: #e5393b; }
+.card-ico.joined { margin-left: -12px; transform: rotate(14deg); } /* expulsion: both cards in one hand */
+
+.event-log { margin-top: var(--sp-3); }
+.event-log summary {
+    min-height: 44px;
+    display: flex; align-items: center;
+    font: 600 0.9rem/1 var(--font-body);
+    color: var(--ink-85);
+    cursor: pointer;
+}
+.event-log summary::before { content: '▸'; width: 22px; color: var(--gold); }
+.event-log[open] summary::before { content: '▾'; }
+.event-log summary:focus-visible,
+.event-list:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.event-log-note { font-size: 0.82rem; color: var(--ink-65); margin-bottom: var(--sp-2); }
+.event-list { max-height: 260px; overflow-y: auto; list-style: none; }
+.event-list li {
+    padding: var(--sp-2) 0;
+    border-top: 1px solid var(--stroke-1);
+    font-size: 0.9rem; line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.event-list b { font-variant-numeric: tabular-nums; color: var(--gold); margin-right: var(--sp-1); }
+
+/* ── Match sheet (v4.35) ─────────────────────────────────────────────────── */
+.history-entry .btn { margin-top: var(--sp-3); }
+
+.sheet-modal-content {
+    max-width: 1160px;
+    max-height: 94dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.sheet-modal-content h2 { margin-bottom: var(--sp-4); }
+.sheet-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.sheet-scroll:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* Stays in view while the sheet, which is wider than a phone, scrolls sideways. */
+.sheet-fields {
+    position: sticky; left: 0;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-3);
+    padding: 4px 4px var(--sp-4);
+    text-align: left;
+}
+.sheet-fields .feedback-label { margin: 0; }
+.sheet-fields input { margin-top: 6px; text-transform: none; }
+.sheet-modal-content .confirm-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); margin-top: var(--sp-4); }
+.sheet-modal-content .confirm-buttons .btn { max-width: none; padding-inline: var(--sp-2); }
+@media (max-width: 600px) {
+    .sheet-modal-content .confirm-buttons { grid-template-columns: 1fr 1fr; }
+}
+@media (max-height: 480px) { /* a phone held sideways: the room goes to the sheet */
+    .sheet-modal-content { padding: var(--sp-3) var(--sp-4); }
+    .sheet-modal-content h2 { margin-bottom: var(--sp-2); font-size: 1.1rem; }
+    .sheet-modal-content h2::after { display: none; }
+    .sheet-modal-content .confirm-buttons { margin-top: var(--sp-2); }
+}
+
+/* The paper: black on white, and exactly as wide as A4 on its side with 6 mm margins, so what is on
+   screen is what prints. Lines are borders, not backgrounds: browsers leave backgrounds out of prints. */
+.ms {
+    --ms-line: 1px solid #111;
+    width: 1077px; box-sizing: border-box; padding: 0;
+    background: #fff; color: #111;
+    font: 500 10px/1.15 var(--font-body);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+.sheet-page .ms { width: 1093px; padding: 8px; }
+.ms h4 { font: 700 10px/1.2 var(--font-body); text-transform: uppercase; letter-spacing: 0.04em; }
+.ms i { font-style: normal; }
+.ms table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.ms td, .ms th { border: var(--ms-line); height: 16px; padding: 0; overflow-wrap: anywhere; font-weight: inherit; }
+.ms th { font-weight: 700; }
+.ms header { display: flex; flex-wrap: wrap; gap: 2px 24px; align-items: baseline; text-align: left; font-size: 11px; padding-bottom: 4px; overflow-wrap: anywhere; }
+.ms header b { font: 700 15px/1.2 var(--font-body); }
+.ms header span { min-width: 120px; max-width: 100%; }
+.ms footer { padding-top: 4px; text-align: left; }
+
+.ms-sets { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.ms-set { display: flex; border: 2px solid #111; min-width: 0; break-inside: avoid; }
+.ms-decider { grid-column: 1 / -1; }
+.ms-set > h4 { writing-mode: vertical-rl; transform: rotate(180deg); padding: 2px; border-left: var(--ms-line); }
+.ms-section { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: 1fr auto; border-left: var(--ms-line); }
+.ms-set > h4 + .ms-section { border-left: 0; }
+.ms-section + h4 { border-right: var(--ms-line); } /* the left side: headings are turned round */
+.ms-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 1px 4px; min-height: 17px; text-align: left; }
+.ms-head b { flex: 1; min-width: 0; font-size: 10px; overflow-wrap: anywhere; }
+.ms-head span { white-space: nowrap; }
+.ms-section td, .ms-section th { border-width: 1px 1px 0 0; }
+.ms-starters td { font-weight: 700; font-size: 12px; height: 18px; }
+.ms .ms-serve { position: relative; text-align: right; overflow-wrap: normal; font-size: 9px; }
+.ms-serve small { position: absolute; left: 1px; top: 0; font-size: 5.5px; line-height: 7px; }
+
+.ms-points { border-top: var(--ms-line); display: flex; flex-direction: column; }
+.ms-grid { flex: 1; display: flex; font-size: 7.5px; }
+.ms-grid > div { display: flex; flex-direction: column; width: 15px; }
+.ms-grid > div + div { border-left: 1px solid #bbb; }
+.ms-grid i { flex: 1 1 0; min-height: 9px; line-height: 1; display: grid; place-items: center; }
+.ms-unused { position: relative; flex: 1 1 0; display: flex; flex-direction: column; }
+.ms-unused svg { position: absolute; inset: 1px 2px; width: calc(100% - 4px); height: calc(100% - 2px); }
+.ms-unused path { fill: none; stroke: #111; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ms-unused i { color: #999; }
+.ms-touts { display: flex; justify-content: center; flex-wrap: wrap; border-top: var(--ms-line); }
+.ms-touts b, .ms-touts span { padding: 1px 3px; }
+.ms-touts span { border-left: var(--ms-line); min-width: 22px; }
+
+/* Struck through on the slant, the way a scorer does it. */
+.ms-cut { position: relative; }
+.ms-serve .ms-cut { position: absolute; }
+.ms-cut::after { content: ''; position: absolute; left: 50%; top: 50%; width: 10px; border-top: 1.2px solid #111; transform: translate(-50%, -50%) rotate(-55deg); }
+.ms-serve .ms-cut::after { width: 8px; }
+.ms-ring { display: inline-grid; place-items: center; min-width: 11px; height: 11px; padding: 0 1px; border: 1px solid #111; border-radius: 50%; line-height: 1; white-space: nowrap; }
+.ms-grid .ms-ring { width: 12px; padding: 0; margin: 0 auto; }
+
+.ms-bottom { display: grid; grid-template-columns: 1.1fr 1.35fr 1fr 1.25fr; gap: 10px; margin-top: 6px; text-align: left; break-inside: avoid; }
+.ms-bottom table { text-align: center; }
+.ms-results tr:first-child th:nth-child(2) { width: 20%; }
+.ms-bottom p { margin-top: 3px; }
+.ms-rosters > div { margin-bottom: 8px; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.ms-remarks { min-height: 44px; overflow-wrap: anywhere; }
+.ms-line { border-bottom: var(--ms-line); height: 19px; display: flex; align-items: flex-end; }
+
+/* Printing with the sheet open prints only the sheet, whatever started it. Its page size is in
+   renderSheet(): here it would apply to every page of the site. */
+@media print {
+    html:has(#sheetModal:not(.hidden)), body:has(#sheetModal:not(.hidden)) { background: #fff; overflow: visible; min-height: 0; padding: 0; }
+    body:has(#sheetModal:not(.hidden))::before, body:has(#sheetModal:not(.hidden))::after { display: none; }
+    body:has(#sheetModal:not(.hidden)) > :not(#sheetModal) { display: none !important; }
+    #sheetModal, #sheetModal .sheet-modal-content, #sheetModal .sheet-scroll {
+        position: static; display: block; max-width: none; max-height: none; overflow: visible;
+        margin: 0; padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; animation: none;
+    }
+    #sheetModal h2, #sheetModal .sheet-fields, #sheetModal .confirm-buttons, .sheet-modal-content::before { display: none; }
+    /* Safari scales a print until its widest part fits the paper. The page keeps the full width, so a sheet
+       that drawSheet() made smaller stays smaller. */
+    #sheetModal .sheet-page, #sheetModal .ms { width: 1077px; padding: 0; }
 }
 
 /* ── Modal focus accessibility (Batch E / Task 4) ───────────────────────────

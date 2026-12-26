@@ -41,7 +41,7 @@ cost the vanilla-JS, no-build-step decision exists to avoid.
   `~/.npm` — **never `npm install` in the repo root**: the deploy ships `path: '.'`, so
   `node_modules/` would be published. Rationale: the comment above `Minify deployed assets`.
 - **`Verify minified output` is a release gate** (size, globals, rule order; rationale in the
-  comment above that step). Minified `app.js` must stay < 130,000 B and `styles.css` < 95,000 B;
+  comment above that step). Minified `app.js` must stay < 160,000 B and `styles.css` < 95,000 B;
   guide CSS lives in `styles.css` and spends that budget, so on "looks unminified" after real
   growth, raise the ceiling deliberately. `index.html`'s stale-cache net probes
   `window.showScreen`/`window.startMatch` by name — never rename them.
@@ -122,10 +122,10 @@ Five views in `index.html`, toggled via the `hidden` class. **Never toggle one d
 4. `#scoreboard` — active game screen
 5. `#matchResult` — post-match result
 
-Ten modals in `index.html`: `#subModal`, `#timeoutModal` (`timeoutDuration`, default 30 s;
+Twelve modals in `index.html`: `#subModal`, `#cardModal`, `#timeoutModal` (`timeoutDuration`, default 30 s;
 technical timeouts reuse it at a fixed 60 s), `#setBreakModal` (`setBreakDuration`, default 3 min),
 `#returnToSetupModal`, `#deciderSwitchModal` (at `ceil(finalSetPoints / 2)` in the deciding set — 8
-by default), `#serveSwitchModal`, `#settingsModal`, `#feedbackModal` (Web3Forms), `#historyModal`,
+by default), `#serveSwitchModal`, `#settingsModal`, `#feedbackModal` (Web3Forms), `#historyModal`, `#sheetModal`,
 `#changelogModal`.
 
 ### State management
@@ -138,8 +138,7 @@ selected slot is deliberately not restored.
 `updateDisplay()` renders the **scoreboard** and ends with `saveState()`; end scoreboard-affecting
 mutations with it. Other screens have their own renderers (`renderFinalScore()`,
 `updateRotationSetupDisplay()`), and some mutations call `saveState()` without rendering
-(rotation-setup picks, `startMatch()`, `showNewSetRotationSetup()`,
-`maybeTriggerTechnicalTimeout()`).
+(rotation-setup picks, `startMatch()`, `showNewSetRotationSetup()`).
 
 ### Settings and rules
 
@@ -163,7 +162,7 @@ its own branch **there**.
 ### Undo system
 
 `pushSnapshot()` pushes one step onto `state.pointHistory` before every point, timeout, substitution,
-libero replacement and serve change (v4.33; points only before). `undoLastAction()` pops it, restores
+libero replacement, serve change and card (v4.33; points only before). `undoLastAction()` pops it, restores
 every field in it and clears `matchOver`. `#setBreakModal` and `#matchResult` have undo buttons too.
 Names, players and `OriginalId`s are never snapshotted.
 
@@ -192,7 +191,8 @@ Names, players and `OriginalId`s are never snapshotted.
 
 ### Match log (v4.33)
 
-`state.log` is the append-only record the match sheet will be built from; nothing shows it yet.
+`state.log` is the append-only record the match sheet is built from; `#eventLog` lists it, through
+`eventText()`, and is rendered only while it is open.
 `logEvent(k, side, extra)` writes `{k, set, t, l, a, b, at, …}`. **Teams are `'A'`/`'B'` (`OriginalId`),
 never a side**, so no swap ever remaps it. `l` is the team on the left court: a manual swap has no entry
 of its own, so without `l` nothing records it. `state.partial` is true for a match begun before v4.33.
@@ -201,6 +201,56 @@ of its own, so without `l` nothing records it. `state.partial` is true for a mat
   log a libero exit, change the set and swap sides.
 - `makeSubstitution()` decides sub or libero with `isLiberoReturn()` **before** it mutates.
 - `beginMatch()` calls `resetMatchState()`, so the set 1 lineup is logged after it.
+
+### Cards and sending off (v4.34)
+
+`giveCard()` and `giveDelay()` go through `giveSanction()`. A person is `{ who: jersey }` or
+`{ staff: code }`, never one shared field: a jersey may be the letter "C". A penalty (either kind) calls
+`addPoint(opponent, [kind, entry])`, which logs the card **before** the point and inside the same undo
+step, so one undo takes back both; the point carries `pen` for the match sheet.
+
+- **Who is out is derived from the log (`outReason()`), never stored.** Expulsion lasts for its set,
+  disqualification and an exceptional exit for the match. Every place that lets a player on court asks it.
+- **An exceptional substitution (FIVB 15.7)** is offered when at most one legal substitute is left: the
+  app cannot know who is injured, and that one is usually the starter who went off hurt. It records a pair with `ex`, which `subEntriesUsed()` skips, and drops the slot's `subs[]` entry.
+- **A covered player who is sent off comes back on when the libero leaves**, so `addPoint()` ends with
+  `askForSubstitute()`. That stays quiet when nobody can come on, or it would open an empty dialog after
+  every point.
+- **`lineupBlockReason()` blocks nobody once fewer than six players may play:** the lineup screen has no
+  way out except abandoning the match.
+
+### Match sheet (v4.35)
+
+`matchRecord()` turns a finished match into plain data keyed by `'A'`/`'B'`; `buildSheet(record)` works out
+what a scorer would have written; `renderSheet(record)` lays it out. Match History stores the record, so
+**everything after `matchRecord()` reads the record only, never `state`** — `eventText()` takes a `name`
+function for that reason.
+
+- **The rules are the scorer's manual's.** Column I–VI is the player who started in position 1–6; `turn[team]`
+  counts rotations, so a team's box is column `turn % 6`, round `floor(turn / 6)`. The receiving team's first
+  box holds an X. A box gets the score when its team loses the serve, and the last one is circled. The
+  expected sheet in `tests/core.test.mjs` was worked out by hand; change that test only with the manual open.
+- **The deciding set has three sections:** the team on the left at the court change is written again after it,
+  with its earlier line-up, substitutions and timeouts copied across. A serve that goes on through the change
+  is not ticked a second time.
+- **Service boxes need every point of the set.** If the log has fewer points than the score (a match begun
+  before v4.33), they stay blank rather than guess.
+- **Only the newest `HISTORY_RECORDS` (20) entries keep a `record`** (15,000–25,000 characters each).
+  `writeHistory()` drops the oldest records first when storage is full; every history write goes through it.
+- **`format: 1` in the record** is the export's version. Bump it if the shape changes, and keep reading 1.
+- **`.ms` is paper:** fixed 1077 px (A4 sideways less 6 mm margins), black on white, raw colours on purpose.
+  Marks are borders and SVG, because browsers leave backgrounds out of prints. Printing works by hiding
+  everything else with `body:has(#sheetModal:not(.hidden))`; check a print with a PDF, not on screen.
+- **`@page` sits in `renderSheet()`'s HTML, never in `styles.css`,** where it turned every page of the site
+  sideways, guides included. `closeSheet()` empties `#sheetPage` to take it away again.
+- **One page is a promise.** `drawSheet()` shrinks a tall sheet with `zoom`, so it must run while the dialog is
+  visible. `.sheet-page` keeps the full width in print, or Safari scales the smaller sheet back up.
+- **iPhones and iPads set the limits, and "one page" does not prove the sheet is whole.** They ignore `@page`,
+  start with the paper upright and cut off whatever is wider than about 960 px, without a word. Hence the 0.88
+  cap in `drawSheet()`. Print CSS cannot do it: `(orientation: portrait)` does not follow the paper picked
+  there. After a layout change, check the **right edge** in the iOS Simulator's print preview, both ways up.
+- **It must never pass for certified paperwork:** no FIVB name or logo, and the footer says so. Keep the FAQ
+  answer's "No".
 
 ### Rotation array layout
 
@@ -295,16 +345,16 @@ document-level `keydown` listener in `init()` gives them Enter and Space. Player
 choices are real `<button>`s built in JS. A blocked substitute is `aria-disabled`, never `disabled`, so
 its reason stays reachable. **Markup new in a release runs with the previous `app.js` for one load**
 (network-first page, cache-first script): ship a new control `hidden` and reveal it where it is bound,
-as `#undoSetPoint` and `#undoMatchPoint` do.
+as `#undoSetPoint`, `#undoMatchPoint`, `#cardsBtn`, `#eventLog` and `#subExceptional` do.
 
 ### Modal focus trap and dialog a11y (v4.24)
 
 (`stashModalInvoker()` skips `.app-notice` so focus never returns to the v4.31 toast. The toast is
-not a modal; the count stays 10.)
+not a modal; the count stays 12.)
 
-All ten modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
+All twelve modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
 each modal's `class` attribute** — `observeModalVisibility()`, registered in `init()` — **not** by
-setup/teardown calls inside the ten open/close functions.
+setup/teardown calls inside their open/close functions.
 
 **Why the observer, and why it must stay one:** `confirmReturnToSetup()` force-hides `#setBreakModal`
 and `#deciderSwitchModal` with `classList.add('hidden')` directly, deliberately bypassing their close
@@ -345,7 +395,7 @@ leaves them running.
 - `role="dialog"` / `aria-modal="true"` / `aria-labelledby` live on **`.modal-content`** (the element
   that takes focus), not the `.modal` backdrop. The four backdrop-dismiss handlers compare
   `e.target === <wrapper>`, so the wrapper must keep its identity — do not move those attributes back.
-- In `index.html`, a grep for `role="dialog"` and for `aria-modal` must each return exactly **10**
+- In `index.html`, a grep for `role="dialog"` and for `aria-modal` must each return exactly **12**
   (the guides contain none; an unscoped repo grep also matches this file).
 
 ### In-app changelog (v4.22)
