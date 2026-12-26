@@ -298,7 +298,7 @@ body::after {
 
 /* ── Shared input skin (team inputs, settings numbers, feedback fields) ── */
 .team-input input, .settings-grid input[type="number"],
-#feedbackEmail, #feedbackMessage, #presetName, #importInput, .preset-select, .sheet-fields input {
+#feedbackEmail, #feedbackMessage, #presetName, #importInput, .preset-select, .sheet-fields input, #endWhy {
     width: 100%;
     background: rgba(5, 13, 38, 0.45);
     border: 1px solid var(--stroke-2);
@@ -311,7 +311,7 @@ body::after {
     transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .team-input input:focus, .settings-grid input[type="number"]:focus,
-#feedbackEmail:focus, #feedbackMessage:focus, #presetName:focus, #importInput:focus, .preset-select:focus, .sheet-fields input:focus {
+#feedbackEmail:focus, #feedbackMessage:focus, #presetName:focus, #importInput:focus, .preset-select:focus, .sheet-fields input:focus, #endWhy:focus {
     outline: none;
     border-color: var(--gold);
     background: rgba(5, 13, 38, 0.65);
@@ -3027,6 +3027,7 @@ textarea:focus-visible,
 
 .history-set-score {
     border-radius: var(--r-pill); padding: 2px 10px; font-size: 0.8rem; font-variant-numeric: tabular-nums;
+    background: var(--surface-2); border: 1px solid var(--stroke-2); /* a set nobody won; the others get their winner's colour */
 }
 
 /* JS sets inline colors; keep these classes for backwards-compat accent if needed */
@@ -3373,7 +3374,7 @@ textarea:focus-visible,
     margin-top: 20px;
 }
 
-#submitFeedback:disabled {
+#submitFeedback:disabled, #confirmEnd:disabled {
     opacity: 0.5;
     cursor: not-allowed;
 }
@@ -3470,6 +3471,10 @@ textarea:focus-visible,
 .card-types .card-pick span { margin-left: var(--sp-1); }
 .card-delay { width: 100%; }
 
+.end-types { grid-template-columns: 1fr; }
+.end-why { display: block; margin-bottom: var(--sp-3); }
+.end-note { margin: 0 0 var(--sp-4); color: var(--ink-85); overflow-wrap: anywhere; }
+
 .card-pick[aria-pressed="true"],
 .card-pick.suggested,
 #cardPeople [aria-pressed="true"] { /* the id beats .sub-option's hover style, which iOS keeps after a tap */
@@ -3535,7 +3540,7 @@ textarea:focus-visible,
     text-align: left;
 }
 .sheet-fields .feedback-label { margin: 0; }
-.sheet-fields input { margin-top: 6px; text-transform: none; }
+.sheet-fields input, #endWhy { margin-top: 6px; text-transform: none; }
 .sheet-modal-content .confirm-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); margin-top: var(--sp-4); }
 .sheet-modal-content .confirm-buttons .btn { max-width: none; padding-inline: var(--sp-2); }
 @media (max-width: 600px) {

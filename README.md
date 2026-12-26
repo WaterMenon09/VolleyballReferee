@@ -33,6 +33,7 @@ goes straight back to it — the homepage never gets in the way of a live game.
 - **Visual score log** - Timeline showing point-by-point scoring history
 - **Match log** - Every point, substitution, timeout and card with its set and score
 - **Undo** - Take back the last action (point, timeout, substitution, libero swap, card or serve change), also from the set break and the final result; works even after team swaps
+- **End a match early** - A team can't continue, forfeits, or the match is abandoned: the result and match sheet are kept (FIVB 6.4)
 
 ### Rotation System
 

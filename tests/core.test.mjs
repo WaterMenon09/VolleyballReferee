@@ -270,11 +270,11 @@ test('a refused action leaves no undo step', () => {
 test('each undo in a random match restores exactly the state before that action', () => {
     let seed = 7;
     const rand = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
-    let exceptional = 0;
-    for (let round = 0; round < 12; round++) {
+    let exceptional = 0, early = 0;
+    for (let round = 0; round < 21; round++) { // from 12 on it is ended early after a while
         const app = startMatch({ settings: { regularSetPoints: 9, finalSetPoints: 9, technicalTimeouts: true, substitutionsPerSet: 2 } });
         const before = [];
-        for (let i = 0; i < 160 && !app.state.matchOver; i++) {
+        for (let i = 0; i < (round < 12 ? 160 : round * 5) && !app.state.matchOver; i++) {
             const team = 1 + rand(2), position = 1 + rand(6), action = rand(24);
             const set = app.state.currentSet, steps = app.state.pointHistory.length, seen = byTeam(app);
             if (action < 12) app.run(`addPoint(${team})`);
@@ -299,12 +299,19 @@ test('each undo in a random match restores exactly the state before that action'
             if (app.state.currentSet !== set) nextSet(app);
             if (shown(app, 'deciderSwitchModal')) app.run('closeDeciderSwitchModal()');
         }
+        if (!app.state.matchOver) {
+            before.push(byTeam(app));
+            app.run(`endEarly('${['incomplete', 'default', 'abandoned'][round % 3]}', ${round % 3 === 2 ? null : 1 + rand(2)}, '')`);
+            assert.equal(app.state.matchOver, true);
+            early++;
+        }
         while (before.length) {
             undo(app);
             assert.deepEqual(byTeam(app), before.pop(), `round ${round}, step ${before.length}`);
         }
     }
     assert.ok(exceptional > 5, `${exceptional} exceptional substitutions`);
+    assert.ok(early > 7, `${early} matches ended early`);
 });
 
 test('undoing the set point after new lineups restores the finished set, and replaying ends it again', () => {
@@ -1093,11 +1100,12 @@ test('the match sheet matches one filled in by hand', () => {
 });
 
 test('in any match, the circled points on the sheet are the final score', () => {
-    for (let seed = 1; seed <= 30; seed++) {
-        let x = seed;
+    for (let seed = 1; seed <= 60; seed++) { // from 31 on a team cannot continue at some point
+        let x = seed, left = seed > 30 ? seed * 3 : Infinity;
         const rand = n => (x = (x * 48271) % 2147483647) % n;
         const app = startMatch({ settings: { substitutionsPerSet: 6 } });
         while (!app.state.matchOver) {
+            if (!left--) { app.run(`endEarly('incomplete', ${1 + rand(2)}, '')`); break; }
             const team = 1 + rand(2), position = 1 + rand(6), player = app.state[`team${team}Players`][rand(11)];
             const act = rand(30);
             if (act === 0) app.run(`makeSubstitution(${team}, ${position}, '${player}', false)`);
@@ -1111,7 +1119,9 @@ test('in any match, the circled points on the sheet are the final score', () => 
             app.run('closeSubModal(); closeDeciderSwitchModal()');
             if (app.state.hasRotation && !app.state.team1Rotation.length) nextSet(app);
         }
-        const { sets } = sheet(app);
+        const { sets, sum, winner } = sheet(app);
+        assert.equal(sum[winner].W, app.state.setsToWin, `seed ${seed}: the sheet's winner is the app's`);
+        assert.equal(app.run('matchWinner()'), app.state.team1OriginalId === winner ? 1 : 2);
         app.run('matchRecord().sets').forEach(({ a, b }, i) => {
             for (const [team, total] of [['A', a], ['B', b]]) {
                 const sections = sets[i].sections.filter(s => s.team === team);
@@ -1327,6 +1337,233 @@ test('the printed sheet escapes what the referee typed', () => {
     const html = app.run('renderSheet(matchRecord())');
     assert.ok(!/<img|<em|<script/.test(html));
     assert.match(html, /&lt;img src=x&gt;/);
+});
+
+test('after 25:25 the set goes to the team that is two points ahead, on either side of the court', () => {
+    for (const [winner, loser] of [['Alpha', 'Bravo'], ['Bravo', 'Alpha']]) {
+        const app = startMatch({ sets: 3 });
+        const longSet = level => {
+            for (let i = 0; i < level; i++) { point(app, winner); point(app, loser); if (shown(app, 'deciderSwitchModal')) app.run('closeDeciderSwitchModal()'); }
+            point(app, winner, 2);
+        };
+        longSet(25); nextSet(app);
+        assert.equal(app.state[`team${sideOf(app, winner)}Sets`], 1, `${winner} won 27:25`);
+        winSet(app, loser); nextSet(app);
+        longSet(15); // the deciding set, 17:15
+        assert.equal(app.state.matchOver, true);
+        assert.equal(history(app)[0].winner, winner);
+        assert.equal(sheet(app).sum[winner === app.run('matchRecord().teams.A.name') ? 'A' : 'B'].W, 2, 'the sheet agrees');
+    }
+});
+
+// ── Ending a match early (v4.37, FIVB 6.4) ──
+const endEarly = (app, how, name, why = '') => app.run(`endEarly('${how}', ${name ? sideOf(app, name) : null}, ${JSON.stringify(why)})`);
+// The sets as [Alpha, Bravo], whichever side they are on.
+const setScores = app => plain(app.state.setHistory).map(s => [s[`team${sideOf(app, 'Alpha')}Score`], s[`team${sideOf(app, 'Bravo')}Score`]]);
+const heading = app => app.run("document.getElementById('winner')").textContent;
+
+// Best of 5, one set each, then `alpha`:`bravo` in set 3.
+function thirdSet(alpha, bravo) {
+    const app = startMatch();
+    winSet(app, 'Alpha'); nextSet(app);
+    winSet(app, 'Bravo'); nextSet(app);
+    for (let i = 0; i < Math.max(alpha, bravo); i++) { if (i < alpha) point(app, 'Alpha'); if (i < bravo) point(app, 'Bravo'); }
+    return app;
+}
+
+test('a team that cannot continue keeps its points and sets, and the opponent gets what it needs to win (FIVB 6.4.3)', () => {
+    for (const [alpha, bravo, bravoGets] of [[20, 14, 25], [0, 0, 25], [24, 23, 26], [24, 24, 26], [25, 25, 27]]) {
+        const app = thirdSet(alpha, bravo);
+        if (alpha === 20) app.run('swapTeams()');
+        endEarly(app, 'incomplete', 'Alpha');
+        assert.deepEqual(setScores(app), [[25, 0], [0, 25], [alpha, bravoGets], [0, 25]]);
+        assert.equal(app.state.matchOver, true);
+        assert.equal(heading(app), 'Bravo Wins!');
+        assert.equal(history(app)[0].winner, 'Bravo');
+    }
+    const app = thirdSet(0, 0); // the opponent's last set can be the deciding one
+    winSet(app, 'Alpha'); nextSet(app);
+    point(app, 'Alpha', 3);
+    endEarly(app, 'incomplete', 'Alpha');
+    assert.deepEqual(setScores(app).slice(2), [[25, 0], [3, 25], [0, 15]]);
+});
+
+test('a team that refuses to play or never comes loses every set to zero, whatever the score was (FIVB 6.4.1, 6.4.2)', () => {
+    const app = thirdSet(20, 3);
+    endEarly(app, 'default', 'Alpha');
+    assert.deepEqual(setScores(app), [[0, 25], [0, 25], [0, 25]]);
+    assert.equal(heading(app), 'Bravo Wins!');
+    assert.deepEqual([app.state[`team${sideOf(app, 'Alpha')}Sets`], app.state[`team${sideOf(app, 'Bravo')}Sets`]], [0, 3]);
+});
+
+test('an abandoned match has no winner and keeps the score of the set being played', () => {
+    const app = thirdSet(20, 14);
+    winSet(app, 'Alpha'); nextSet(app); // Alpha leads 2-1
+    point(app, 'Bravo', 4);
+    endEarly(app, 'abandoned');
+    assert.deepEqual(setScores(app), [[25, 0], [0, 25], [25, 14], [0, 4]]);
+    assert.equal(heading(app), 'No Winner');
+    const { winner, sum } = sheet(app);
+    assert.deepEqual([winner, sum.A.W, sum.B.W], [null, 2, 1], 'leading in a set is not winning it');
+    assert.equal(history(app)[0].winner, null);
+    assert.equal(app.run('buildResultSummary()').split('\n')[0], '🏐 Alpha 2-1 Bravo, abandoned (25-0, 0-25, 25-14, 0-4)');
+
+    const between = thirdSet(0, 0);
+    endEarly(between, 'abandoned');
+    assert.equal(setScores(between).length, 2, 'a set without a point is not listed');
+});
+
+test('resuming a match that was ended early brings back exactly the state before', () => {
+    for (const how of ['incomplete', 'default', 'abandoned']) {
+        for (const [alpha, bravo] of [[7, 5], [0, 0]]) {
+            const app = thirdSet(alpha, bravo);
+            const before = matchState(app);
+            endEarly(app, how, how === 'abandoned' ? null : 'Bravo', 'Reason');
+            assert.equal(history(app).length, 1);
+            undo(app);
+            assert.deepEqual(matchState(app), before);
+            assert.equal(history(app).length, 0);
+            assert.equal(app.run('_currentScreen'), 'scoreboard');
+            assert.equal(noticeText(app), 'Match resumed.');
+            winSet(app, 'Alpha');
+            assert.equal(app.state.setHistory.length, 3);
+        }
+    }
+});
+
+test('a match can be ended on the lineup screen, before set 1 too, and resuming goes back there', () => {
+    const early = boot();
+    Object.assign(early.state, {
+        team1Name: 'Alpha', team2Name: 'Bravo', team1Players: [...ALPHA], team2Players: [...BRAVO],
+        matchType: 3, setsToWin: 2, hasRotation: true
+    });
+    early.run('showRotationSetup()');
+    endEarly(early, 'default', 'Bravo', 'Did not come');
+    assert.deepEqual([setScores(early), heading(early), shown(early, 'firstServeModal')], [[[25, 0], [25, 0]], 'Alpha Wins!', false]);
+    assert.deepEqual(sheet(early).sets.map(set => set.open), [false, false, false], 'points nobody used are crossed out');
+    assert.deepEqual(sheet(early).remarks, ['Set 1, B 0:0: in default, every set lost to zero (FIVB 6.4). Reason: Did not come']);
+
+    const app = startMatch();
+    winSet(app, 'Alpha');
+    app.run('closeSetBreakModal()');
+    endEarly(app, 'incomplete', 'Alpha');
+    assert.deepEqual(setScores(app), [[25, 0], [0, 25], [0, 25], [0, 25]]);
+    for (const [match, set] of [[early, 1], [app, 2]]) {
+        undo(match);
+        assert.equal(match.run('_currentScreen'), 'rotationSetup');
+        assert.deepEqual([match.state.currentSet, match.state.matchOver], [set, false]);
+        confirmLineups(match);
+        assert.equal(match.run('_currentScreen'), 'scoreboard');
+    }
+});
+
+test('resuming on the lineup screen keeps the players already placed', () => {
+    const app = startMatch();
+    winSet(app, 'Alpha');
+    app.run('closeSetBreakModal()');
+    app.run("rotationSetupState.team1Rotation[2] = '22'");
+    endEarly(app, 'abandoned');
+    undo(app);
+    assert.equal(app.run('rotationSetupState.team1Rotation[2]'), '22');
+});
+
+test('a service box keeps its score when the serve was corrected just before the match ended early', () => {
+    const app = startMatch();
+    point(app, 'Alpha', 2);
+    app.run('performServiceSwitch()');
+    endEarly(app, 'incomplete', 'Bravo');
+    assert.equal(sectionText(sheet(app).sets[0].sections[0]).split(' | ')[3], 'I✓2 II(25)');
+});
+
+test('the screen may sleep again when a match ends before the phone has answered the stay-awake request', async () => {
+    const app = boot();
+    let held = 0;
+    app.window.navigator.wakeLock = { request: async () => { held++; return { addEventListener() {}, release() { held--; } }; } };
+    app.run("Object.assign(state, { team1Name: 'Alpha', team2Name: 'Bravo', matchType: 3, setsToWin: 2, hasRotation: true })");
+    app.run('showRotationSetup()');
+    endEarly(app, 'default', 'Bravo');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(held, 0);
+});
+
+test('a match ended early looks the same after a reload, and can still be resumed', () => {
+    const app = thirdSet(20, 14);
+    endEarly(app, 'incomplete', 'Alpha', 'Injury');
+    const result = a => a.run("document.getElementById('finalScore')").innerHTML;
+    assert.match(result(app), /Set 3, 20–14[^<]*Alpha can’t continue: Injury/);
+    const reloaded = boot(app.store);
+    reloaded.run('restoreSavedMatch()');
+    assert.equal(heading(reloaded), 'Bravo Wins!');
+    const still = html => html.replace(/(<span id="ftDigit\d"[^>]*>)\d/g, '$1'); // counts up when live
+    assert.equal(still(result(reloaded)), still(result(app)));
+    undo(reloaded);
+    assert.deepEqual(score(reloaded), [20, 14]);
+});
+
+test('points a team was given are no comeback, and a set nobody played is no set played', () => {
+    const app = thirdSet(20, 14);
+    endEarly(app, 'incomplete', 'Alpha');
+    assert.equal(app.run('biggestComeback(state.setHistory)').deficit, 0);
+    const card = app.run("buildMatchStoryCards().find(c => c.eyebrow === 'Total Rallies')");
+    assert.deepEqual([card.value, card.detail], ['84', '3 sets played']);
+});
+
+test('the sheet of a match ended early shows what was played and what was given', () => {
+    const start = () => {
+        const app = startMatch({ sets: 3, settings: { regularSetPoints: 5, finalSetPoints: 5 } });
+        winSet(app, 'Alpha'); nextSet(app);
+        [...'BAAB'].forEach(l => point(app, l === 'A' ? 'Alpha' : 'Bravo')); // 2:2, Bravo to serve
+        return app;
+    };
+    const first = ['A | 1 2 3 4 5 6 |  | I✓(5) |  | 1-5', 'B | 21 22 23 24 25 26 |  | IX |  | 1-0'];
+
+    // Alpha cannot go on: Bravo is given points 3 to 5, circled, and the whole deciding set.
+    const incomplete = start();
+    endEarly(incomplete, 'incomplete', 'Alpha', 'Injury to #4');
+    let made = sheet(incomplete);
+    assert.deepEqual(made.sets.map(s => s.sections.map(sectionText)), [first, [
+        'B | 21 22 23 24 25 26 |  | I✓1 II(5) |  | 1-5 pen 3,4,5',
+        'A | 1 2 3 4 5 6 |  | IX II✓(2) |  | 1-2'
+    ], [
+        'A |       |  |  |  | 1-0', 'B |       |  |  |  | 1-5 pen 1,2,3,4,5', 'A |       |  |  |  | 1-0'
+    ]]);
+    assert.deepEqual(made.remarks.slice(1), ['Set 2, A 2:2: declared incomplete, the points and sets needed to win go to B (FIVB 6.4.3). Reason: Injury to #4']);
+    assert.deepEqual([made.winner, made.sum.A.W, made.sum.B.W, made.sum.A.P, made.sum.B.P], ['B', 1, 2, 7, 10]);
+
+    // Bravo cannot go on while it serves: Alpha's last score goes to the player who would serve next.
+    const other = start();
+    endEarly(other, 'incomplete', 'Bravo');
+    assert.deepEqual(sheet(other).sets[1].sections.map(sectionText), [
+        'B | 21 22 23 24 25 26 |  | I✓1 II(2) |  | 1-2',
+        'A | 1 2 3 4 5 6 |  | IX II✓2 III(5) |  | 1-5 pen 3,4,5'
+    ]);
+
+    // Alpha forfeits: the grid keeps what was played, the results are 0:5 each.
+    const forfeit = start();
+    endEarly(forfeit, 'default', 'Alpha');
+    made = sheet(forfeit);
+    const open = ['B | 21 22 23 24 25 26 |  | I✓1 |  | 1-2', 'A | 1 2 3 4 5 6 |  | IX II✓2 |  | 1-2'];
+    assert.deepEqual(made.sets.slice(0, 2).map(s => s.sections.map(sectionText)), [first, open]);
+    assert.deepEqual([made.winner, made.sum.A.W, made.sum.A.P, made.sum.B.W, made.sum.B.P], ['B', 0, 0, 2, 10]);
+
+    // Abandoned: nobody wins the open set or the match.
+    const abandoned = start();
+    endEarly(abandoned, 'abandoned', null, 'Power cut');
+    made = sheet(abandoned);
+    assert.deepEqual(made.sets.slice(0, 2).map(s => s.sections.map(sectionText)), [first, open]);
+    assert.deepEqual([made.winner, made.sum.A.W, made.sum.B.W, made.sum.A.P, made.sum.B.P], [null, 1, 0, 7, 2]);
+    assert.deepEqual(made.remarks.slice(1), ['Set 2, A 2:2: match abandoned, no winner. Reason: Power cut']);
+    assert.match(abandoned.run('renderSheet(matchRecord())'), /No winner/);
+    assert.match(abandoned.run('matchCsv(matchRecord())').split('\r\n').at(-1), /"Match abandoned: Power cut"$/);
+});
+
+test('a match ended early that is over already, or a second time, changes nothing', () => {
+    const app = thirdSet(3, 2);
+    endEarly(app, 'abandoned');
+    const before = matchState(app);
+    endEarly(app, 'default', 'Alpha');
+    assert.deepEqual(matchState(app), before);
+    assert.equal(history(app).length, 1);
 });
 
 // ── sw.js ──
