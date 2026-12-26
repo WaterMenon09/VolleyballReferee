@@ -7,16 +7,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 No build system or dependencies **for development**. `open index.html` is a quick look only;
 **verify over HTTP** (`python3 -m http.server 8000`) — `file://` cannot follow `guides/` or `../`
 links and never registers the SW. On `localhost`/`127.0.0.1`/`[::1]`, `index.html` deliberately
-unregisters the SW and clears its caches (stale cache-first assets masked edits): test offline on a
-non-localhost loopback alias — **CONTRIBUTING.md's "test the SW on localhost" is wrong.** Guides
+unregisters the SW and clears its caches (stale cache-first assets masked edits): test offline at
+`http://app.localhost:8000` (sends real analytics). Guides
 lack the `ANALYTICS_DISABLED` guard, so local guide loads send real page_views. `http.server` sends
 no `Cache-Control`, so a browser reused across sessions can run a **stale `app.js` even with the SW
 off** — check `APP_VERSION` in the page before trusting a test run.
 
-Any push to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`).
+Any push to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`). `main` requires that
+workflow's `check` job to pass, admins included, so a release goes through a pull request: a direct
+push of an untested commit is refused. **Renaming the job blocks every PR** until the branch
+protection rule names the new one.
 
-- **No test suite.** CI runs only `node --check` on `app.js`/`sw.js` plus the minify gate; inline
-  `<script>`s and JSON-LD blocks are unchecked — parse JSON-LD after editing it.
+- **Tests (v4.33): `node --test tests/*.test.mjs`** — no install; pass the glob, a bare folder fails
+  on Node 24. They load the real `app.js` in `node:vm` with a stub DOM, so they cover match logic only,
+  never layout or events. CI runs them and `node --check` on `app.js`/`sw.js` for every pull request
+  and push to `main`; the minify gate runs only in the deploy job, so **not on pull requests**;
+  inline `<script>`s and JSON-LD blocks are unchecked — parse JSON-LD after editing it.
 - **`docs/` is gitignored:** plans (`docs/todo/` active, `docs/done/` finished) are local-only,
   absent from worktrees and clones.
 - **Name root-level scratch pages/captures `_*.html` / `_*.png`** (gitignored), or a reflexive
@@ -156,27 +162,45 @@ its own branch **there**.
 
 ### Undo system
 
-Before each point, `addPoint()` pushes a snapshot of an **explicit field list** (not "all state")
-onto `state.pointHistory`: scores, sets, current set, `setHistory`, `currentSetPoints`, serving,
-rotations, subs, sub pairs (deep-copied — `recordSubstitution()` mutates in place), libero-in
-slots, `currentSetStartedAt`, and (v4.30) timeouts, `firstServer` and `techTimeoutsFired`.
-`undoLastPoint()` pops it, restores those fields and clears `matchOver`. Names, players and
-`OriginalId`s are never snapshotted.
+`pushSnapshot()` pushes one step onto `state.pointHistory` before every point, timeout, substitution,
+libero replacement and serve change (v4.33; points only before). `undoLastAction()` pops it, restores
+every field in it and clears `matchOver`. `#setBreakModal` and `#matchResult` have undo buttons too.
+Names, players and `OriginalId`s are never snapshotted.
 
-- **Timeouts, `firstServer` and `techTimeoutsFired` are restored ONLY when the undo crosses a set
-  boundary** (`snapshot.currentSet !== state.currentSet`). Within a set they stay sticky: undo
-  never refunds a timeout or re-arms a technical timeout.
+- **Call `pushSnapshot()` after every guard and before the first mutation.** A refused action must not
+  leave an empty step.
+- **`setHistory`, `currentSetPoints` and `log` are stored as lengths** (`nSets`, `nPts`, `nLog`) and
+  rewound by truncation; copying them made a long match's save 1.8M characters, near Safari's limit.
+  This works only because all three just grow between undos: an edit to an existing entry is not undone.
+- **Everything in a step is restored as it is, timeouts and `techTimeoutsFired` included.** Undoing a
+  timeout gives it back. A technical timeout has **no step of its own** — it belongs to the point that
+  caused it; with its own step, undoing it would let it fire again at 9.
 - **The boundary trap (fixed v4.30):** `checkSetWin()` runs exactly one `switchSides()` *after*
   the set-winning snapshot is pushed, and `switchSides()` does not remap `pointHistory`. So
-  `undoLastPoint()` reverses that switch before restoring — the teams go back to their sides for
-  the restored set. `swapTeams()` *does* remap every snapshot, so manual and decider swaps stay in
-  place across undo. **Do not add a `pointHistory` remap to `switchSides()`** — it would
-  double-correct. A match-ending point neither switches sides nor advances `currentSet`, so undoing
-  it is not a crossing (reachable only programmatically — `#matchResult` has no undo control). A
-  crossing also clears `deciderSideSwitched`.
-- Snapshot fields are hand-maintained in **three** places: the `addPoint()` push, the
-  `undoLastPoint()` restore, and the `swapTeams()` snapshot remap (every per-team field must swap
-  there). Optional fields must tolerate older snapshots restored from storage.
+  `undoLastAction()` reverses that switch before restoring — the teams go back to their sides for
+  the restored set. `swapTeams()` *does* remap every snapshot, so a manual swap stays in place across
+  undo. **Do not add a `pointHistory` remap to `switchSides()`** — it would double-correct
+  (`swapTeams()` calls it, then swaps what belongs to the running set). A
+  match-ending point neither switches sides nor advances `currentSet`, so undoing it is not a crossing.
+- **Undoing a match point** also clears `matchDurationSec`, deletes the `vb-match-history` entry whose
+  `startedAt` matches (a match that ended on v4.32 has none), and takes the wake lock again.
+- **Every undo shows a notice, points included:** side swaps and lineups have no step, so the step
+  undone may not be the last thing the referee did. The final `updateDisplay()` comes after the notice
+  with `_saveWarned` cleared, so a failing save still gets the last word.
+- A new snapshot field goes in `pushSnapshot()`, and a **per-team** one also in the `swapTeams()`
+  snapshot remap; the restore is generic. Seed it in `migrate()` for steps saved by an older version.
+
+### Match log (v4.33)
+
+`state.log` is the append-only record the match sheet will be built from; nothing shows it yet.
+`logEvent(k, side, extra)` writes `{k, set, t, l, a, b, at, …}`. **Teams are `'A'`/`'B'` (`OriginalId`),
+never a side**, so no swap ever remaps it. `l` is the team on the left court: a manual swap has no entry
+of its own, so without `l` nothing records it. `state.partial` is true for a match begun before v4.33.
+
+- `addPoint()` logs `pt` right after scoring, **before** `rotateTeam()` and `checkSetWin()`, which can
+  log a libero exit, change the set and swap sides.
+- `makeSubstitution()` decides sub or libero with `isLiberoReturn()` **before** it mutates.
+- `beginMatch()` calls `resetMatchState()`, so the set 1 lineup is logged after it.
 
 ### Rotation array layout
 
@@ -210,8 +234,10 @@ There are two separate swap operations:
 
 ### Set break flow
 
-When a non-final set ends, `checkSetWin()` resets the per-set fields, calls `switchSides()`, then
-`showSetBreakModal()` with the incremented set number. On close, `closeSetBreakModal()` calls
+When a non-final set ends, `checkSetWin()` resets the per-set fields and **blanks both rotations, so a
+reload during the break goes to rotation setup** (`migrate()` does the same for a v4.32 break save). It sets `serving = firstServer` — the same side
+*number*, which `switchSides()` then hands to the other team (FIVB 12.1.2 alternation) — calls
+`switchSides()`, then `showSetBreakModal()` with the incremented set number. On close, `closeSetBreakModal()` calls
 `showNewSetRotationSetup()` when `state.hasRotation` is **true** (rotation tracking is on for the
 whole match, so starting rotations are re-entered every set), else returns to the scoreboard.
 `confirmReturnToSetup()` clears the interval and hides `#setBreakModal` directly, bypassing
@@ -231,7 +257,10 @@ each `.use-prev-rotation[data-team="1/2"]` button while its field is null (set 1
 — **add any new file the app shell loads (CSS, JS, fonts, images), or it is missing offline.**
 Deliberately excluded: `icons/social-card.png` (crawler-only) and `guides/*.html` (online-only; a
 guide visited online is cached on navigation, an unvisited one falls back offline to unstyled
-`index.html` — accepted). Navigations are network-first, other same-origin assets cache-first;
+`index.html` — accepted). The precache uses `cache: 'no-cache'`: Pages sends `max-age=600`, and without
+it a visit just before a release stored the OLD `app.js` under the new version for good (v4.33).
+Navigations are network-first, but a saved copy wins after 3 s (weak Wi-Fi hangs instead of failing);
+other same-origin assets are cache-first;
 cross-origin requests (Analytics) are not intercepted and fail silently offline (acceptable).
 
 ### Design tokens (v4.10)
@@ -244,18 +273,29 @@ remain the LAST rule in `styles.css`** (earlier reduced-motion blocks may sit an
 
 ### Substitution rules and the per-set cap (v4.21)
 
-FIVB 15.6.2/15.6.3 lock a starter and their substitute into a pair for the set. This is enforced by **player identity, never court position** — `rotateTeam()` remaps position keys on every side-out, and `makeSubstitution()` deletes its `subs[]` entry when a starter returns, so neither can carry set-long history.
+FIVB 15.6.1/15.6.2 (2025–2028 numbering) lock a starter and their substitute into a pair for the set. This is enforced by **player identity, never court position** — `rotateTeam()` remaps position keys on every side-out, and `makeSubstitution()` deletes its `subs[]` entry when a starter returns, so neither can carry set-long history.
 
-`state.team1SubPairs` / `team2SubPairs` are arrays of `{ starter, sub, returned }` keyed by jersey number. One structure, two readers: `substitutionBlockReason()` enforces the pair lock, `subEntriesUsed()` counts the cap. Counting is **entries onto court, not pairs** (FIVB 15.6.1), so a starter going off and back consumes two: `pairs.length + pairs.filter(p => p.returned).length`.
+`state.team1SubPairs` / `team2SubPairs` are arrays of `{ starter, sub, returned }` keyed by jersey number. One structure, two readers: `substitutionBlockReason()` enforces the pair lock, `subEntriesUsed()` counts the cap. Counting is **entries onto court, not pairs** (FIVB 15.1), so a starter going off and back consumes two: `pairs.length + pairs.filter(p => p.returned).length`.
 
 Enforcement is defence-in-depth: `showSubModal()` disables the illegal chip and states why (in `title` *and* on screen in `#subRuleNote`), and `makeSubstitution()` guards independently.
 
 **Maintenance traps:**
 
-- These are mutable persisted fields, so they must appear in **three** hand-maintained lists — the `pointHistory` snapshot push, the `undoLastPoint()` restore, and the `swapTeams()` remap (live *and* snapshot). They are team-specific, so unlike `techTimeoutsFired` they **cannot** be omitted from the swap. The snapshot push must **deep-copy**, because `recordSubstitution()` sets `returned` in place.
+- These are mutable persisted fields, so they must appear in `pushSnapshot()` and in the `swapTeams()` remap (live *and* snapshot). They are team-specific, so unlike `techTimeoutsFired` they **cannot** be omitted from the swap. The snapshot push must **deep-copy**, because `recordSubstitution()` sets `returned` in place.
 - Cleared at the set transition in `checkSetWin()` and in `resetMatchState()`. Deliberately **not** swapped by `switchSides()` — that runs only at the set boundary, after the reset, so there is nothing left to swap.
+- **A libero may cover a substitute.** Their `subs[]` entry keeps the one below it in `under`;
+  `endReplacement()` restores it, so the court badge still shows who the substitute replaced.
 - **The libero is outside this system entirely.** FIVB 19 replacements are not substitutions: they create no pair and never consume the cap. Two helpers keep it that way — `isLiberoReturn()` (the libero going back off arrives at `makeSubstitution()` with `isLibero === false`, via the "Return original player" chip) and `liberoSlotBlockReason()` (a bench player may not be substituted straight into a libero-covered slot; the libero comes off first). Without the latter, `recordSubstitution()` reads the slot's occupant as the "starter" and files a pair naming the *libero*, locking the covered player out of the set.
 - `substitutionsPerSet` is a **match rule**: `null` = unlimited, `0` = a literal "none permitted". Never `Infinity` — `JSON.stringify(Infinity)` is `null`, so it cannot round-trip. Read it only through `getRules()`; `NULLABLE_SETTINGS` exists because `onSettingChange()`'s `parseInt('')` → `NaN` would otherwise revert an intentionally cleared field.
+
+### Keyboard access to the court (v4.33)
+
+Court tiles, undo, swap and serve are `role="button" tabindex="0"` elements in the markup; one
+document-level `keydown` listener in `init()` gives them Enter and Space. Player chips and substitute
+choices are real `<button>`s built in JS. A blocked substitute is `aria-disabled`, never `disabled`, so
+its reason stays reachable. **Markup new in a release runs with the previous `app.js` for one load**
+(network-first page, cache-first script): ship a new control `hidden` and reveal it where it is bound,
+as `#undoSetPoint` and `#undoMatchPoint` do.
 
 ### Modal focus trap and dialog a11y (v4.24)
 
@@ -347,8 +387,8 @@ invariant 1 above.
 - **Modals are out of scope.** They overlay screens and the v4.24 `MutationObserver` system owns
   them. Do not route modal visibility through `showScreen()`.
 - **`#rotation1` / `#rotation2` are not screens.** They are `.rotation-grid` panels *inside*
-  `#scoreboard`, and three call sites toggle them independently. Their toggles stay where they
-  are, **after** the `showScreen()` call; `showScreen()` must never touch them.
+  `#scoreboard`, toggled by `showScoreboard()` after its `showScreen()` call; `showScreen()` must
+  never touch them.
 - **One deliberate omission. Do not "complete" it.** `showSetBreakModal()` hides `#scoreboard` as
   a modal backdrop without showing any screen — there is no target screen to pass, and zero
   visible screens is the correct state for a set break (see invariant 1's exception). Its
@@ -488,7 +528,7 @@ match always wins and routes to its own screen exactly as before.
 ### The hero demo widget (`homeDemo`)
 
 A scripted, self-playing replay of a deciding set's last rallies, inlined in `app.js` as an IIFE
-exposing one global: `window.homeDemo = { init, start, pause, destroy, isPlaying }`.
+exposing one global: `window.homeDemo = { init, start, pause }`.
 
 - **Inlined deliberately.** A separate `home-demo.js`/`.css` would need `APP_SHELL` entries in
   `sw.js` or it would 404 offline, and this repo keeps all app logic in `app.js`.
@@ -538,17 +578,17 @@ exposing one global: `window.homeDemo = { init, start, pause, destroy, isPlaying
 
 ### Deciding-set side switch
 
-`state.deciderSideSwitched` (boolean, persisted) tracks whether the mid-set side switch has fired in the current deciding set. When either team reaches `deciderSwitchPoint()` = `ceil(finalSetPoints / 2)` (8 at the default 15), `maybeTriggerDeciderSwitch()` fires `showDeciderSwitchModal()`; on confirm, `closeDeciderSwitchModal()` sets the flag then calls `swapTeams()`. **The trigger condition is duplicated in `restoreSavedMatch()`** (reload past the switch point) — change both. The flag is reset in `resetMatchState()`, in the set-transition branch of `checkSetWin()`, and (v4.30) in `undoLastPoint()` on a set-boundary crossing. It is **not** in `pointHistory` snapshots — it is sticky for the set, so undoing the trigger point reverts the score but keeps the swap (same as the manual swap button).
+`state.deciderSideSwitched` (boolean, persisted) tracks whether the mid-set side switch has fired in the current deciding set. When either team reaches `deciderSwitchPoint()` = `ceil(finalSetPoints / 2)` (8 at the default 15), `maybeTriggerDeciderSwitch()` fires `showDeciderSwitchModal()`; on confirm, `closeDeciderSwitchModal()` sets the flag then calls `swapTeams()`. **The trigger condition is duplicated in `restoreSavedMatch()`** (reload past the switch point) — change both. The flag is reset in `resetMatchState()`, in the set-transition branch of `checkSetWin()`, and in `undoLastAction()` when the undo drops both scores below the switch point — which also calls `swapTeams()` to put the teams back, so the prompt returns when the point is replayed (v4.33). It is **not** in `pointHistory` snapshots.
 
 ### Technical timeouts
 
 `state.techTimeoutsFired` is a flat array of the thresholds that have already triggered in the current set. The thresholds are **fixed** (`TECH_TIMEOUT_THRESHOLDS = [8, 16]`); only the on/off toggle (`rules.technicalTimeouts`) is configurable. `maybeTriggerTechnicalTimeout()` runs after every point: never in the deciding set, skipping any threshold ≥ `regularSetPoints`, it checks the leading score and pushes an unfired threshold into `techTimeoutsFired` (marking it sticky) before showing the timeout modal — at most one per point. The array is reset to `[]` at `beginMatch()` and at each set transition in `checkSetWin()`.
 
-Within a set, undo never restores it — undoing the trigger point reverts the score but keeps the threshold fired. Across a set boundary it **is** restored (v4.30; see Undo system), so a technical timeout never fires twice in one set. `swapTeams()` does not swap it: the thresholds are team-neutral.
+It is snapshotted, so undoing the trigger point re-arms the threshold and replaying the point fires it once (v4.33). The FIVB 2025–2028 rulebook has no technical timeouts — they are a competition option, so never cite FIVB for them. `swapTeams()` does not swap it: the thresholds are team-neutral.
 
 ### Match state persistence
 
-The full `state` object is serialized to localStorage under the key `vb-match-state` after every `updateDisplay()` call. On load, `routeInitialScreen()` calls `restoreSavedMatch()`, which routes back to the correct screen (scoreboard / rotation setup / match result) — or `#home` when nothing is restorable. Stored under a `_schema` version field — `STORAGE_SCHEMA` is currently **4**. Bump it when the state shape changes in a way that breaks restore. Unlike earlier versions, schema changes are handled by `migrate()` rather than by silently dropping state: the 2 → 3 migration injects v2-era rule constants (see `migrate()`) and seeds `state.techTimeoutsFired = []`; the 3 → 4 migration (v4.21) seeds `team1SubPairs`/`team2SubPairs` to `[]` and `currentSetStartedAt` to `null`, sets `rules.substitutionsPerSet = null` (a v3 match was definitionally played with no limit), **and seeds the same three fields into every snapshot already on `state.pointHistory`** — without that, undoing back past the upgrade restores `undefined`. Both preserve in-flight matches. Only add a `return null` (discard) path for truly irrecoverable breaks. `resetMatchState()` clears the stored state so a "Return to Setup" reliably starts fresh. Timer intervals (timeout countdown, set break) live in module-level vars, not in state — they are NOT restored, so a timeout interrupted by reload simply ends.
+The full `state` object is serialized to localStorage under the key `vb-match-state` after every `updateDisplay()` call. On load, `routeInitialScreen()` calls `restoreSavedMatch()`, which routes back to the correct screen (scoreboard / rotation setup / match result) — or `#home` when nothing is restorable. Stored under a `_schema` version field — `STORAGE_SCHEMA` is currently **5**. Bump it when the state shape changes in a way that breaks restore. Unlike earlier versions, schema changes are handled by `migrate()` rather than by silently dropping state: the 2 → 3 migration injects v2-era rule constants (see `migrate()`) and seeds `state.techTimeoutsFired = []`; the 3 → 4 migration (v4.21) seeds `team1SubPairs`/`team2SubPairs` to `[]` and `currentSetStartedAt` to `null`, sets `rules.substitutionsPerSet = null` (a v3 match was definitionally played with no limit), **and seeds the same three fields into every snapshot already on `state.pointHistory`** — without that, undoing back past the upgrade restores `undefined`. The 4 → 5 migration (v4.33) turns each snapshot's copied lists into lengths, seeds `log = []` and sets `partial = true`. All three preserve in-flight matches. `saveState()` warns once per page load when a write fails. Only add a `return null` (discard) path for truly irrecoverable breaks. `resetMatchState()` clears the stored state so a "Return to Setup" reliably starts fresh. Timer intervals (timeout countdown, set break) live in module-level vars, not in state — they are NOT restored, so a timeout interrupted by reload simply ends.
 
 ### Result screen stats layer (v4.20)
 
@@ -589,7 +629,8 @@ Safari's, so a link opened in Safari cannot reach it.
   whole-list rewind — the toast outlives screen changes and Start Match's silent auto-save can land
   inside its 10 s window. Upserts return `prevItem` for this. `startMatch()` calls `hideNotice()`
   once validation passes.
-- **Auto-save** skips a side only when its name is empty, or it is "Team A"/"Team B" with no
+- **Auto-save** skips a side only when its name is empty, when it has no players but the saved team of
+  that name does (a score-only match must not erase a roster), or when it is "Team A"/"Team B" with no
   jerseys, captain or libero. The key is the trimmed, lowercased name (`savedKey`); a name over 60
   code points is not saved — never truncate, it is the key. The 30-team cap evicts the least
   recently used (an unchanged reuse still moves a team to the top); the 12-preset cap refuses (updating an existing preset at the cap still works).
@@ -604,9 +645,11 @@ Safari's, so a link opened in Safari cannot reach it.
   that enters the accessibility tree together with its text (visibility/display toggled in the same
   task) is often not announced — never put `role="status"` back on an element that is shown and
   filled in the same task. `.saved-name` wraps with `overflow-wrap: anywhere` (v4.26 rule).
-- **Off `#setup`/`#home` the toast sits at the bottom** (`body:not([data-screen=…])` rule): there it
-  only reports an import landing mid-match, and at the top it covered `#undoPoint` at 844×390. When
-  focus leaves the toast, `noticeFocusFallback()` hands it to an open modal's `.modal-content` first
+- **Off `#setup`/`#home` the toast sits at the bottom** (`body:not([data-screen=…])` rule), because at
+  the top it covered `#undoPoint`. Two exceptions (v4.33, when undo began using it mid-rally): while a
+  modal is open it stays at the top, since phone modals are bottom sheets and it hid their buttons;
+  and on a sideways phone it sits in the app bar between the logo and the buttons (fixed insets,
+  sized for three buttons), since the bottom strip there is the +1 Point buttons. When focus leaves the toast, `noticeFocusFallback()` hands it to an open modal's `.modal-content` first
   — the toast floats above modals, so focus left on `<body>` would escape the dialog's trap.
 - The homepage FAQ answer "Where does my match data go?" and its JSON-LD mention saved teams and
   share links — keep them verbatim-equal.

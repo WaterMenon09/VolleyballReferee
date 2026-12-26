@@ -31,7 +31,7 @@ goes straight back to it — the homepage never gets in the way of a live game.
 - **Set management** - Automatic set progression (25 points, final set to 15)
 - **Win by 2** - Proper volleyball scoring rules enforced
 - **Visual score log** - Timeline showing point-by-point scoring history
-- **Undo** - Revert the last point if entered incorrectly; works even after team swaps
+- **Undo** - Take back the last action (point, timeout, substitution, libero swap or serve change), also from the set break and the final result; works even after team swaps
 
 ### Rotation System
 
@@ -97,7 +97,7 @@ cd VolleyballReferee
    - Tap players in rotation grid to make substitutions
    - Use timeout button when needed
    - Tap the volleyball icon to manually switch service
-   - Use the undo button to revert a point
+   - Use the undo button to take back the last action
 
 4. **Between Sets**
    - A 3-minute set break timer shows automatically

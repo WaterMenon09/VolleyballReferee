@@ -34,8 +34,10 @@ The app works directly from the filesystem for all features except the service w
 
 ```bash
 python3 -m http.server 8000   # or: npx serve
-# then open http://localhost:8000 in Chrome or Safari
+# then open http://app.localhost:8000 in Chrome
 ```
+
+Not `http://localhost:8000`: there the app removes its own service worker, so that old cached files never hide your edits. (On `app.localhost` the page does send real analytics.)
 
 Recommended browsers for development: **Chrome** (DevTools device emulation) and **Safari** (iOS fidelity).
 
@@ -56,7 +58,7 @@ Plus `sw.js` (service worker) and `manifest.webmanifest` (PWA metadata).
 Key concepts you'll encounter:
 
 - **Single state object** — all game state lives in a global `state` object. One render function, `updateDisplay()`, syncs the entire UI to it. Every mutation to `state` ends with a call to `updateDisplay()`.
-- **Undo system** — before each point is added, a deep snapshot of all mutable state fields is pushed onto `state.pointHistory`. `undoLastPoint()` pops and restores.
+- **Undo system** — before each point, timeout, substitution or serve change, `pushSnapshot()` pushes a step onto `state.pointHistory`. `undoLastAction()` pops and restores. The core rules have tests: `node --test tests/*.test.mjs` (Node 24, no install).
 - **Rotation array** — stored as a flat 6-element array (index 0–5 → positions 1–6). `positionMap = [3, 2, 1, 4, 5, 0]` translates DOM order to array indices.
 - **Screen flow** — views are shown/hidden by toggling the `hidden` CSS class on their container `div`s.
 - **Persistence** — the full `state` object is serialized to `localStorage` after every `updateDisplay()`. `STORAGE_SCHEMA` in `app.js` gates compatibility; bump it when the shape changes in a breaking way.

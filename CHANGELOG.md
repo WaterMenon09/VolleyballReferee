@@ -6,6 +6,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 
+## v4.33 — 2026-12-26
+
+Undo covers every action, and the app now keeps a log of the match. First of three releases towards a printable match record.
+
+### Added
+
+- **Undo for every action.** Timeouts, substitutions, libero replacements and serve changes each get their own undo step. Before, only points did, and a mis-tapped timeout could not be taken back at all. A short notice says what was undone, points included.
+- **Undo from the set break and the final result.** An undo button on both, so a mis-tapped set point or match point can be corrected. Undoing a match point also removes the match from Match History.
+- **Coin toss reminder** in the break before a deciding set (FIVB 7.1).
+- A warning when the match can't be saved to the device. The failure was silent before.
+- **Lineups and substitutions work with a keyboard and a screen reader.** Court tiles, players and substitutes are now buttons with names. Undo and Swap react to Enter and Space.
+
+### Fixed
+
+- **An update always brings the new code.** The offline copy could be filled from the browser's 10-minute cache, so someone who opened the app just before a release kept the old `app.js` under the new version until the next release.
+- **Weak Wi-Fi no longer blocks the installed app.** If the network does not answer within 3 seconds, the saved page opens. It used to wait for as long as the network hung.
+- **A score-only match no longer erases a saved team's players.** Typing only the name of a saved team saved it again with an empty player list.
+- **The libero may be the captain**, as the FIVB 2025–2028 rules allow. Setup refused it.
+- **First serve alternates between sets (FIVB 12.1.2).** The same team was set to serve first in every set, because the side switch between sets cancelled out the alternation.
+- **Reloading during a set break asks for lineups again.** It used to show the previous set's rotations with the sides already switched, putting one team's players on the other team's court.
+- **Undoing below the switch point of a deciding set puts the teams back on their old sides**, and the switch prompt returns when the point is replayed.
+- **Lineup screen colours follow the team, not the side.** In every even set, each team's player chips had the other team's colour.
+- A click that moves the mouse slightly counts as a click on the lineup screen. Any movement used to turn it into a drag that did nothing.
+- The small number on a court tile still shows who was replaced after the libero has covered that player.
+- The lineup screen no longer opens with the error from an earlier, unfinished lineup.
+- The homepage's privacy answer says what Google Analytics receives. It claimed that match data goes nowhere.
+- The version text at the bottom of the screen no longer swallows taps meant for a control under it, on the setup and lineup screens on phones.
+- The installed app on an iPhone with a notch no longer leaves an empty band under the app bar: the notch margin was added twice.
+- The notice at the bottom of the screen no longer covers a dialog's buttons on phones, or the +1 Point buttons on a phone held sideways.
+- Rule numbers in substitution and libero messages match the FIVB 2025–2028 rulebook: cap 15.1, pair lock 15.6.1/15.6.2, libero serving 19.3.1.3.
+
+### Changed
+
+- Undo gives a timeout back when the timeout was the last action. Undoing the point that caused a technical timeout re-arms it.
+
+### Internal
+
+- `state.log` records every point, substitution, libero replacement, timeout, serve change, lineup and deciding-set side switch with its score, its time and the team on the left. Nothing shows it yet.
+- Undo steps store list lengths instead of copies of the whole set history. In a simulated long five-set match, the saved state peaked at about 1.8 million characters before.
+- `STORAGE_SCHEMA` is 5. A match in progress from v4.32 is migrated and its earlier steps can still be undone; its log is marked partial. One saved during a set break asks for lineups again.
+- First automated tests: `node --test tests/*.test.mjs`, also run in CI on every pull request and before each deploy.
+- `swapTeams()` builds on `switchSides()`, and every colour lookup by side uses `sideColors()`. Unused demo functions and CSS rules removed.
+
 ## v4.32 — 2026-11-16
 
 On phones, the six player tiles on the scoreboard court now stay inside their team's card instead of spilling past its edge.

@@ -1,4 +1,4 @@
-const VERSION = 'v4.3.2';
+const VERSION = 'v4.3.3';
 const CACHE = `vbref-${VERSION}`;
 // Add every new app-shell asset here or it will not be available offline.
 const APP_SHELL = [
@@ -27,7 +27,10 @@ const APP_SHELL = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(APP_SHELL)).then(() => self.skipWaiting()));
+  // no-cache: GitHub Pages lets browsers reuse a file for 10 minutes. Without it, someone who opened
+  // the app just before a release got the OLD app.js stored under the NEW version, for good.
+  const fresh = APP_SHELL.map(url => new Request(url, { cache: 'no-cache' }));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(fresh)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -43,20 +46,22 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // Skip cross-origin requests (Google Fonts, Analytics) — let the network handle them.
+  // Skip cross-origin requests (Analytics) — let the network handle them.
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML navigations so updates ship immediately when online.
+  // Network-first for HTML navigations so updates ship immediately when online. Weak Wi-Fi often
+  // hangs instead of failing, so after 3 seconds a saved copy of the page wins.
   if (req.mode === 'navigate' || req.headers.get('accept')?.includes('text/html')) {
-    e.respondWith(
-      fetch(req).then(res => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then(c => c.put(req, copy));
-        }
-        return res;
-      }).catch(() => caches.match(req).then(r => r || caches.match('./index.html')))
-    );
+    const network = fetch(req).then(res => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then(c => c.put(req, copy));
+      }
+      return res;
+    });
+    const saved = caches.match(req, { ignoreSearch: true });
+    const slow = new Promise(resolve => setTimeout(resolve, 3000)).then(() => saved).then(r => r || network);
+    e.respondWith(Promise.race([network, slow]).catch(() => saved.then(r => r || caches.match('./index.html'))));
     return;
   }
 

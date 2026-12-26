@@ -103,7 +103,7 @@
             "FIVB substitution enforcement: starter/substitute pair lock and per-set entry cap",
             "Libero replacements tracked separately from substitutions",
             "Works fully offline as an installable web app",
-            "Undo any point, including across a court swap",
+            "Undo any point, timeout, substitution or serve change, including across a court swap",
             "Full-time graphic with box score, point-by-point chart and match stats"
           ],
           "author": { "@type": "Person", "name": "Menon Pranto" }
@@ -134,7 +134,7 @@
             {
               "@type": "Question",
               "name": "Where does my match data go?",
-              "acceptedAnswer": { "@type": "Answer", "text": "Nowhere, unless you choose to share it. Matches, history, saved teams, rule presets, team colours and settings are stored in your own browser on your own device. There is no server to send them to, which also means clearing your browser data clears them. A share link for a team or a rule preset carries that one item inside the link itself, so it goes only where you send the link." }
+              "acceptedAnswer": { "@type": "Answer", "text": "On your own device, unless you choose to share it. Matches, history, saved teams, rule presets, team colours and settings are stored in your own browser. SpikeSheet has no server of its own, so clearing your browser data clears them. Google Analytics counts how the app is used: that includes set scores, match length and settings, but never team names or jersey numbers. A share link for a team or a rule preset carries that one item inside the link itself, so it goes only where you send the link." }
             },
             {
               "@type": "Question",
@@ -243,8 +243,8 @@
             </li>
             <li class="home-card reveal">
               <h3>Undo that survives a court swap</h3>
-              <p>Step back through any point. Swap ends mid-set and undo still knows which side
-                scored what.</p>
+              <p>Step back through any point, timeout, substitution or serve change. Swap ends
+                mid-set and undo still knows which side did what.</p>
             </li>
             <li class="home-card reveal">
               <h3>A full-time graphic at the end</h3>
@@ -345,11 +345,12 @@
             </details>
             <details class="home-faq-item">
               <summary>Where does my match data go?</summary>
-              <p>Nowhere, unless you choose to share it. Matches, history, saved teams, rule
-                presets, team colours and settings are stored in your own browser on your own
-                device. There is no server to send them to, which also means clearing your browser
-                data clears them. A share link for a team or a rule preset carries that one item
-                inside the link itself, so it goes only where you send the link.</p>
+              <p>On your own device, unless you choose to share it. Matches, history, saved teams,
+                rule presets, team colours and settings are stored in your own browser. SpikeSheet has
+                no server of its own, so clearing your browser data clears them. Google Analytics
+                counts how the app is used: that includes set scores, match length and settings, but
+                never team names or jersey numbers. A share link for a team or a rule preset carries
+                that one item inside the link itself, so it goes only where you send the link.</p>
             </details>
             <details class="home-faq-item">
               <summary>Does this replace the official scoresheet?</summary>
@@ -566,14 +567,14 @@
                     <h3 id="rotationTeam1Name">Team A</h3>
                     <div class="rotation-setup-grid" id="rotationSetup1">
                         <div class="rotation-setup-row">
-                            <span class="rotation-setup-pos" data-team="1" data-pos="4">4</span>
-                            <span class="rotation-setup-pos" data-team="1" data-pos="3">3</span>
-                            <span class="rotation-setup-pos" data-team="1" data-pos="2">2</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="1" data-pos="4">4</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="1" data-pos="3">3</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="1" data-pos="2">2</span>
                         </div>
                         <div class="rotation-setup-row">
-                            <span class="rotation-setup-pos" data-team="1" data-pos="5">5</span>
-                            <span class="rotation-setup-pos" data-team="1" data-pos="6">6</span>
-                            <span class="rotation-setup-pos" data-team="1" data-pos="1">1</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="1" data-pos="5">5</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="1" data-pos="6">6</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="1" data-pos="1">1</span>
                         </div>
                     </div>
                     <div class="available-players" id="availablePlayers1"></div>
@@ -583,14 +584,14 @@
                     <h3 id="rotationTeam2Name">Team B</h3>
                     <div class="rotation-setup-grid" id="rotationSetup2">
                         <div class="rotation-setup-row">
-                            <span class="rotation-setup-pos" data-team="2" data-pos="4">4</span>
-                            <span class="rotation-setup-pos" data-team="2" data-pos="3">3</span>
-                            <span class="rotation-setup-pos" data-team="2" data-pos="2">2</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="2" data-pos="4">4</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="2" data-pos="3">3</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="2" data-pos="2">2</span>
                         </div>
                         <div class="rotation-setup-row">
-                            <span class="rotation-setup-pos" data-team="2" data-pos="5">5</span>
-                            <span class="rotation-setup-pos" data-team="2" data-pos="6">6</span>
-                            <span class="rotation-setup-pos" data-team="2" data-pos="1">1</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="2" data-pos="5">5</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="2" data-pos="6">6</span>
+                            <span class="rotation-setup-pos" role="button" tabindex="0" data-team="2" data-pos="1">1</span>
                         </div>
                     </div>
                     <div class="available-players" id="availablePlayers2"></div>
@@ -622,14 +623,14 @@
                     </div>
                     <div class="rotation-grid" id="rotation1">
                         <div class="rotation-row front-row">
-                            <div class="rotation-pos" data-team="1" data-pos="4"><span class="player-num"></span><span class="sub-indicator"></span></div>
-                            <div class="rotation-pos" data-team="1" data-pos="3"><span class="player-num"></span><span class="sub-indicator"></span></div>
-                            <div class="rotation-pos" data-team="1" data-pos="2"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="1" data-pos="4"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="1" data-pos="3"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="1" data-pos="2"><span class="player-num"></span><span class="sub-indicator"></span></div>
                         </div>
                         <div class="rotation-row back-row">
-                            <div class="rotation-pos" data-team="1" data-pos="5"><span class="player-num"></span><span class="sub-indicator"></span></div>
-                            <div class="rotation-pos" data-team="1" data-pos="6"><span class="player-num"></span><span class="sub-indicator"></span></div>
-                            <div class="rotation-pos" data-team="1" data-pos="1"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="1" data-pos="5"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="1" data-pos="6"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="1" data-pos="1"><span class="player-num"></span><span class="sub-indicator"></span></div>
                         </div>
                     </div>
                     <div class="score" id="team1Score">0</div>
@@ -637,7 +638,7 @@
                 </div>
 
                 <div class="vs-container">
-                    <div class="undo-btn" id="undoPoint" title="Undo last point" tabindex="0" role="button">
+                    <div class="undo-btn" id="undoPoint" title="Undo last action" tabindex="0" role="button">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>
                     </div>
                     <div class="swap-teams" id="swapTeams" title="Swap teams" tabindex="0" role="button">
@@ -660,14 +661,14 @@
                     </div>
                     <div class="rotation-grid" id="rotation2">
                         <div class="rotation-row front-row">
-                            <div class="rotation-pos" data-team="2" data-pos="4"><span class="player-num"></span><span class="sub-indicator"></span></div>
-                            <div class="rotation-pos" data-team="2" data-pos="3"><span class="player-num"></span><span class="sub-indicator"></span></div>
-                            <div class="rotation-pos" data-team="2" data-pos="2"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="2" data-pos="4"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="2" data-pos="3"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="2" data-pos="2"><span class="player-num"></span><span class="sub-indicator"></span></div>
                         </div>
                         <div class="rotation-row back-row">
-                            <div class="rotation-pos" data-team="2" data-pos="5"><span class="player-num"></span><span class="sub-indicator"></span></div>
-                            <div class="rotation-pos" data-team="2" data-pos="6"><span class="player-num"></span><span class="sub-indicator"></span></div>
-                            <div class="rotation-pos" data-team="2" data-pos="1"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="2" data-pos="5"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="2" data-pos="6"><span class="player-num"></span><span class="sub-indicator"></span></div>
+                            <div class="rotation-pos" role="button" tabindex="0" data-team="2" data-pos="1"><span class="player-num"></span><span class="sub-indicator"></span></div>
                         </div>
                     </div>
                     <div class="score" id="team2Score">0</div>
@@ -704,6 +705,7 @@
             <div id="finalScore" class="final-score"></div>
             <div class="result-actions">
                 <button id="shareResult" class="btn btn-secondary btn-xl">Share Result</button>
+                <button id="undoMatchPoint" class="btn btn-secondary btn-xl hidden">Undo Last Point</button>
                 <button id="playAgain" class="btn btn-primary btn-xl">Play Again</button>
             </div>
         </div>
@@ -743,7 +745,11 @@
                 </svg>
                 <span class="timer-text" id="setBreakText">3:00</span>
             </div>
-            <button class="btn btn-primary" id="continueSetBreak">Continue</button>
+            <p class="set-break-toss hidden" id="setBreakToss">Deciding set: new coin toss. Check sides and first serve before the first point.</p>
+            <div class="confirm-buttons">
+                <button class="btn btn-secondary hidden" id="undoSetPoint">Undo Point</button>
+                <button class="btn btn-primary" id="continueSetBreak">Continue</button>
+            </div>
         </div>
     </div>
 
@@ -893,7 +899,7 @@
 
     <div id="appNotice" class="app-notice"><span id="appNoticeText"></span><button type="button" id="appNoticeUndo" class="app-notice-btn hidden">Undo</button><button type="button" id="appNoticeClose" class="app-notice-btn" aria-label="Dismiss">&times;</button></div>
     <div id="appLive" class="sr-only" role="status" aria-live="polite"></div>
-    <footer class="credits">v4.32 | Created by Menon Pranto</footer>
+    <footer class="credits">v4.33 | Created by Menon Pranto</footer>
 
     <script src="app.js"></script>
     <script>

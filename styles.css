@@ -56,7 +56,6 @@
     --z-bar: 500; --z-modal: 1000;
 
     /* ── functional ── */
-    --danger: #c62828;
     --error-bg: rgba(198,40,40,0.12);
     --error-border: rgba(198,40,40,0.4);
     --error-text: #f48a8a;
@@ -116,7 +115,7 @@ body {
     min-height: 100vh;
     min-height: -webkit-fill-available;
     color: var(--ink);
-    padding-top: env(safe-area-inset-top);
+    /* no top inset here: .container, .home and .guide-page add it with the app bar's height */
     padding-bottom: env(safe-area-inset-bottom);
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
@@ -584,12 +583,21 @@ body::after {
     transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out), visibility 0s linear var(--dur-med);
 }
 .app-notice.is-on { opacity: 1; visibility: visible; transform: none; pointer-events: auto; transition-delay: 0s; }
-/* Off setup/home the toast only reports an import landing mid-match: at the top it covered the
-   scoreboard's undo button in landscape, so it sits at the bottom there. */
-body:not([data-screen="setup"]):not([data-screen="home"]) .app-notice {
-    top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--sp-3)); transform: translateY(8px);
+/* Off setup/home the toast sits at the bottom, clear of the undo button and both score buttons.
+   Not while a modal is open: on phones those are bottom sheets, and it covered their buttons. */
+@media (orientation: portrait), (min-height: 501px) {
+    body:not([data-screen="setup"]):not([data-screen="home"]):not(:has(.modal:not(.hidden))) .app-notice {
+        top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--sp-3));
+    }
 }
-body:not([data-screen="setup"]):not([data-screen="home"]) .app-notice.is-on { transform: none; }
+/* A phone on its side has no free strip at the bottom. During a match it goes in the app bar,
+   between the logo (138px) and the three buttons (164px). */
+@media (orientation: landscape) and (max-height: 500px) {
+    body:not([data-screen="setup"]):not([data-screen="home"]) .app-notice {
+        top: env(safe-area-inset-top, 0px);
+        left: calc(146px + env(safe-area-inset-left, 0px)); right: calc(172px + env(safe-area-inset-right, 0px));
+    }
+}
 #appNoticeClose { font-size: 1.5rem; }
 #appNoticeText { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.92rem; line-height: 1.35; }
 .app-notice-btn {
@@ -609,6 +617,7 @@ body:not([data-screen="setup"]):not([data-screen="home"]) .app-notice.is-on { tr
 .rotation-pos:focus-visible,
 .rotation-setup-pos:focus-visible,
 .available-player:focus-visible,
+.sub-option:focus-visible,
 .segmented label:focus-visible,
 .saved-load:focus-visible,
 .link-btn:focus-visible,
@@ -892,13 +901,6 @@ textarea:focus-visible,
     padding-bottom: 6px;
 }
 
-.rotation-label {
-    font-size: 0.7rem;
-    color: var(--ink-65);
-    text-align: center;
-    margin-bottom: 5px;
-}
-
 /* ── Rotation Setup ──────────────────────────────────────────────────────── */
 
 .rotation-setup {
@@ -976,29 +978,19 @@ textarea:focus-visible,
     width: 40px; height: 3px; border-radius: 2px;
 }
 
-.rotation-setup-team:first-child h3 {
-    color: var(--team1-color);
+/* --this-team-rgb is set per card by updateRotationSetupColors(): the team's own colour,
+   whichever side it is on. */
+.rotation-setup-team h3 {
+    color: rgb(var(--this-team-rgb));
 }
 
-.rotation-setup-team:first-child h3::after {
-    background: var(--team1-color);
-}
-
-.rotation-setup-team:last-child h3 {
-    color: var(--team2-color);
-}
-
-.rotation-setup-team:last-child h3::after {
-    background: var(--team2-color);
+.rotation-setup-team h3::after {
+    background: rgb(var(--this-team-rgb));
 }
 
 /* team-tinted filled tiles */
-.rotation-setup-team:first-child .rotation-setup-pos.filled {
-    border-color: rgba(var(--team1-rgb), 0.5);
-}
-
-.rotation-setup-team:last-child .rotation-setup-pos.filled {
-    border-color: rgba(var(--team2-rgb), 0.5);
+.rotation-setup-team .rotation-setup-pos.filled {
+    border-color: rgba(var(--this-team-rgb), 0.5);
 }
 
 /* ── Court diagram grid ─────────────────────────────────────────────────── */
@@ -1134,16 +1126,10 @@ textarea:focus-visible,
     vertical-align: super;
 }
 
-.rotation-setup-team:first-child .available-player {
-    background: rgba(var(--team1-rgb), 0.18);
-    border: 1px solid rgba(var(--team1-rgb), 0.4);
-    color: rgba(var(--team1-rgb), 1);
-}
-
-.rotation-setup-team:last-child .available-player {
-    background: rgba(var(--team2-rgb), 0.18);
-    border: 1px solid rgba(var(--team2-rgb), 0.4);
-    color: rgba(var(--team2-rgb), 1);
+.rotation-setup-team .available-player {
+    background: rgba(var(--this-team-rgb), 0.18);
+    border: 1px solid rgba(var(--this-team-rgb), 0.4);
+    color: rgb(var(--this-team-rgb));
 }
 
 /* ── Modals ──────────────────────────────────────────────────────────────── */
@@ -1283,6 +1269,8 @@ textarea:focus-visible,
     color: var(--ink-85); cursor: pointer;
     transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
+
+.sub-option:focus-visible { outline-offset: -2px; } /* .sub-options scrolls, so it clips an outer ring */
 
 .sub-option:not(.disabled):hover {
     background: var(--surface-3); border-color: var(--stroke-3);
@@ -1657,6 +1645,7 @@ textarea:focus-visible,
     color: rgba(255, 255, 255, 0.3);
     letter-spacing: 0.04em;
     z-index: 1;
+    pointer-events: none; /* it floats over the setup and lineup controls on phones */
 }
 
 /* ── Responsive — 768px ──────────────────────────────────────────────────── */
@@ -1949,6 +1938,15 @@ textarea:focus-visible,
 
     .confirm-buttons .btn {
         width: 100%;
+    }
+
+    /* Side by side here: stacked, Continue fell below the fold at 320x568 under the toss note. */
+    #setBreakModal .confirm-buttons {
+        flex-direction: row;
+    }
+
+    #setBreakModal .btn {
+        padding-inline: var(--sp-2);
     }
 }
 
@@ -2623,13 +2621,6 @@ textarea:focus-visible,
     overflow: visible;
 }
 
-.lead-line {
-    fill: none;
-    stroke-width: 2.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
 .set-chart-axis {
     display: flex;
     justify-content: space-between;
@@ -2788,16 +2779,6 @@ textarea:focus-visible,
     touch-action: none;
 }
 
-.drag-ghost {
-    position: fixed;
-    pointer-events: none;
-    z-index: 9999;
-    opacity: 0.85;
-    transform: scale(1.08);
-    transition: none;
-    border-radius: 8px;
-}
-
 .dragging {
     opacity: 0.4;
     transform: scale(0.95);
@@ -2832,6 +2813,12 @@ textarea:focus-visible,
     font-size: 0.85rem;
     font-style: italic;
     margin: 0 0 var(--sp-3);
+}
+
+.set-break-toss {
+    color: var(--ink-85);
+    font-size: 0.95rem;
+    margin: 0 0 var(--sp-4);
 }
 
 .decider-switch-score {
@@ -3028,18 +3015,6 @@ textarea:focus-visible,
 }
 
 /* JS sets inline colors; keep these classes for backwards-compat accent if needed */
-.hist-team1-win {
-    background: rgba(var(--team1-rgb), 0.18);
-    color: var(--team1-color);
-    border: 1px solid rgba(var(--team1-rgb), 0.3);
-}
-
-.hist-team2-win {
-    background: rgba(var(--team2-rgb), 0.18);
-    color: var(--team2-color);
-    border: 1px solid rgba(var(--team2-rgb), 0.3);
-}
-
 .history-modal-content .btn-secondary {
     display: block;
     margin: 0 auto;

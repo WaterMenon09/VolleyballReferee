@@ -4,16 +4,11 @@ on:
   push:
     branches:
       - main
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
 
 jobs:
   # Gate the deploy. Without this, a syntax error in app.js ships a blank app to
@@ -35,8 +30,20 @@ jobs:
       - name: Syntax-check sw.js
         run: node --check sw.js
 
+      - name: Test match logic
+        run: node --test tests/*.test.mjs
+
   deploy:
     needs: check
+    if: github.ref == 'refs/heads/main' # a pull request runs `check` only
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    # On this job, not the workflow: a queued pull request run would cancel a waiting deploy.
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
