@@ -13,7 +13,10 @@ lack the `ANALYTICS_DISABLED` guard, so local guide loads send real page_views. 
 no `Cache-Control`, so a browser reused across sessions can run a **stale `app.js` even with the SW
 off** — check `APP_VERSION` in the page before trusting a test run.
 
-Any push to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`).
+Any push to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`). `main` requires that
+workflow's `check` job to pass, admins included, so a release goes through a pull request: a direct
+push of an untested commit is refused. **Renaming the job blocks every PR** until the branch
+protection rule names the new one.
 
 - **Tests (v4.33): `node --test tests/*.test.mjs`** — no install; pass the glob, a bare folder fails
   on Node 24. They load the real `app.js` in `node:vm` with a stub DOM, so they cover match logic only,
