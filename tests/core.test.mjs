@@ -60,6 +60,7 @@ function boot(store = {}) {
         history: { replaceState() {} },
         navigator: {},
         addEventListener() {},
+        scrollTo() {},
         matchMedia: () => ({ matches: false, addEventListener() {} }),
         getComputedStyle: () => ({ getPropertyValue: () => '#112233' }),
         setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
@@ -78,7 +79,7 @@ const ALPHA = Array.from({ length: 12 }, (_, i) => String(i + 1));  // libero 12
 const BRAVO = Array.from({ length: 12 }, (_, i) => String(i + 21)); // libero 32
 
 // Starts a match the way the app does: setup values, then confirmed starting lineups.
-function startMatch({ sets = 5, settings = {}, rotation = true, store } = {}) {
+function startMatch({ sets = 5, settings = {}, rotation = true, store, alpha } = {}) {
     const app = boot(store);
     Object.assign(app.run('settings'), settings);
     Object.assign(app.state, {
@@ -87,18 +88,20 @@ function startMatch({ sets = 5, settings = {}, rotation = true, store } = {}) {
         team1Libero: '12', team2Libero: '32',
         matchType: sets, setsToWin: Math.ceil(sets / 2), hasRotation: rotation
     });
-    if (rotation) confirmLineups(app, false);
+    if (rotation) confirmLineups(app, false, alpha);
     else app.run('beginMatch()');
     return app;
 }
 
-function confirmLineups(app, isNewSet = true) {
+// `alpha`: { position: jersey } to enter for Alpha instead of the usual six.
+function confirmLineups(app, isNewSet = true, alpha = {}) {
     const setup = app.run('rotationSetupState');
     setup.isNewSet = isNewSet;
     for (const side of [1, 2]) {
         const six = app.state[`team${side}Players`].slice(0, 6);
         six.forEach((p, i) => { setup[`team${side}Rotation`][i + 1] = p; });
     }
+    Object.assign(setup[`team${sideOf(app, 'Alpha')}Rotation`], alpha);
     app.run('confirmRotationSetup()');
 }
 
@@ -112,6 +115,7 @@ const noticeText = app => (app.run("document.getElementById('appNotice')").class
 const oldSave = () => JSON.parse(readFileSync(new URL('./v4.32-save.json', import.meta.url), 'utf8'));
 const history = app => JSON.parse(app.store['vb-match-history'] || '[]');
 const nextSet = app => { app.run('closeSetBreakModal()'); if (app.state.hasRotation) confirmLineups(app); };
+const firstServe = (app, name) => app.run(`chooseFirstServe(${sideOf(app, name)})`);
 const winSet = (app, name) => { const set = app.state.currentSet; while (app.state.currentSet === set && !app.state.matchOver) point(app, name); };
 const plain = value => JSON.parse(JSON.stringify(value)); // vm objects have another realm's prototypes
 
@@ -151,6 +155,65 @@ test('first serve still alternates after a manual side swap and an undone set po
     nextSet(app);
     winSet(app, 'Bravo');
     assert.equal(server(app), 'Alpha');
+});
+
+test('the app asks who serves first in set 1 and in the deciding set, and only there (FIVB 7.1)', () => {
+    for (const rotation of [true, false]) {
+        const app = startMatch({ sets: 3, rotation });
+        assert.ok(shown(app, 'firstServeModal'), 'set 1');
+        firstServe(app, 'Bravo');
+        assert.ok(!shown(app, 'firstServeModal'));
+        assert.equal(server(app), 'Bravo');
+        point(app, 'Bravo');
+        if (rotation) assert.deepEqual(plain(app.state.team2Rotation), BRAVO.slice(0, 6), 'the serving team does not rotate on its first point');
+        winSet(app, 'Alpha'); nextSet(app);
+        assert.ok(!shown(app, 'firstServeModal'), 'set 2 alternates, so there is nothing to ask');
+        assert.equal(server(app), 'Alpha');
+        winSet(app, 'Bravo');
+        assert.ok(!shown(app, 'firstServeModal'), 'not during the set break');
+        nextSet(app);
+        assert.ok(shown(app, 'firstServeModal'), 'deciding set');
+        firstServe(app, 'Alpha');
+        assert.equal(server(app), 'Alpha');
+        assert.deepEqual(plain(app.state.log.filter(e => e.k === 'first').map(e => [e.set, app.run('eventText')(e)])),
+            [[1, 'First serve: Bravo'], [3, 'First serve: Alpha']]);
+        app.run('swapTeams()'); // the toss decides sides too
+        assert.equal(server(app), 'Alpha');
+        assert.ok(!shown(app, 'firstServeModal'));
+    }
+});
+
+test('the first serve is asked again after a reload without an answer, and never once the set is under way', () => {
+    const reload = app => { const next = boot(app.store); next.run('restoreSavedMatch()'); return next; };
+    let app = reload(startMatch({ sets: 3 }));
+    assert.ok(shown(app, 'firstServeModal'));
+    firstServe(app, 'Bravo');
+    app = reload(app);
+    assert.ok(!shown(app, 'firstServeModal'));
+    assert.equal(server(app), 'Bravo');
+
+    point(app, 'Alpha');
+    undo(app);
+    assert.ok(!shown(app, 'firstServeModal'), 'undone back to 0-0, the answer still stands');
+    assert.equal(server(app), 'Bravo');
+
+    point(app, 'Alpha');
+    app.state.log = []; // a match begun before v4.33 has points that are not in the log
+    app.run('saveState()');
+    assert.ok(!shown(reload(app), 'firstServeModal'));
+});
+
+test('undoing out of the deciding set and coming back asks for its first serve again', () => {
+    const app = startMatch({ sets: 3 });
+    firstServe(app, 'Alpha');
+    winSet(app, 'Alpha'); nextSet(app); winSet(app, 'Bravo'); nextSet(app);
+    firstServe(app, 'Bravo');
+    undo(app);
+    assert.equal(app.state.currentSet, 2);
+    assert.ok(!shown(app, 'firstServeModal'));
+    point(app, 'Bravo'); nextSet(app);
+    assert.equal(app.state.currentSet, 3);
+    assert.ok(shown(app, 'firstServeModal'));
 });
 
 test('undoing a timeout gives it back and leaves the score alone', () => {
@@ -508,7 +571,21 @@ test('a court tile still says who was replaced after the libero has covered it',
     assert.equal(app.state.team1Subs[3]?.original, '5');
 });
 
-test('the lineup screen opens without the previous error', () => {
+test('every new screen opens at its top, and an undo leaves the page where it is', () => {
+    const app = boot();
+    app.run('var jumps = 0; window.scrollTo = () => { jumps++; }');
+    const jumps = () => { const n = app.run('jumps'); app.run('jumps = 0'); return n; };
+    app.run("delete document.body.dataset.screen; showScreen('home')");
+    assert.equal(jumps(), 0, 'the browser puts a reloaded page back where it was');
+    for (const screen of ['setup', 'rotationSetup', 'scoreboard']) {
+        app.run(`showScreen('${screen}')`);
+        assert.equal(jumps(), 1, screen);
+    }
+    app.run("showScreen('scoreboard')"); // what an undo does
+    assert.equal(jumps(), 0);
+});
+
+test('a lineup error goes away when the lineup changes or the screen opens again', () => {
     const app = startMatch();
     const open = () => { app.run('resetToSetup()'); app.state.hasRotation = true; app.run('showRotationSetup()'); };
     open();
@@ -516,6 +593,129 @@ test('the lineup screen opens without the previous error', () => {
     assert.ok(shown(app, 'rotationSetupError'));
     open();
     assert.ok(!shown(app, 'rotationSetupError'));
+
+    app.run('confirmRotationSetup()');
+    assert.ok(shown(app, 'rotationSetupError'));
+    app.run("handlePositionClick({ target: { dataset: { team: '1', pos: '1' } } })");
+    assert.ok(!shown(app, 'rotationSetupError'), 'the error is about the lineup as it was, so any change takes it away');
+});
+
+// Corrects Alpha's lineup of this set the way the screen does. `alpha`: { position: jersey }.
+function fixLineup(app, alpha) {
+    app.run('openLineupFix()');
+    Object.assign(app.run('rotationSetupState')[`team${sideOf(app, 'Alpha')}Rotation`], alpha);
+    app.run('confirmRotationSetup()');
+}
+const timeless = app => JSON.parse(JSON.stringify(matchState(app), (k, v) => (/^(at|\w*startedAt|endedAt)$/i.test(k) ? undefined : v)));
+
+test('a lineup corrected late leaves the same match as one entered right, at every undo step', () => {
+    // Set 2, so the teams have changed sides. `starter` begins at position 4, where 4 belongs. Both teams
+    // use the same numbers, and set 1 has its own replacements of 4 and 7: neither may change.
+    const play = starter => {
+        const app = startMatch();
+        app.state.team2Players = [...ALPHA];
+        app.state.team2Libero = '12';
+        const move = (from, to, libero = false, team = 'Alpha') => {
+            const side = sideOf(app, team);
+            app.run(`makeSubstitution(${side}, ${app.state[`team${side}Rotation`].indexOf(from) + 1}, '${to}', ${libero})`);
+        };
+        const rally = names => names.forEach(name => point(app, name));
+        move('4', '8');
+        move('1', '7');
+        move('2', '7', false, 'Bravo');
+        winSet(app, 'Alpha');
+        app.run('closeSetBreakModal()');
+        confirmLineups(app, true, { 4: starter });
+        move('2', '7', false, 'Bravo');
+        rally(['Alpha', 'Bravo', 'Alpha']);
+        move(starter, '9');
+        app.run(`useTimeout(${sideOf(app, 'Alpha')})`);
+        rally(['Bravo', 'Alpha', 'Bravo']);
+        move('9', '12', true); // the libero covers the substitute
+        app.run('swapTeams()');
+        rally(['Alpha', 'Bravo', 'Bravo']);
+        move('12', '9');
+        move('9', starter);
+        rally(['Alpha']);
+        return app;
+    };
+    const right = play('4'), wrong = play('7');
+    assert.equal(right.state.log.filter(e => ['sub', 'lib'].includes(e.k)).length, 8, 'the script plays every move');
+    fixLineup(wrong, { 4: '4' });
+    assert.deepEqual(plain(wrong.state.lastStartingRotation1), plain(right.state.lastStartingRotation1));
+    while (right.state.pointHistory.length) {
+        assert.deepEqual(timeless(wrong), timeless(right));
+        undo(right);
+        undo(wrong);
+    }
+    assert.deepEqual(timeless(wrong), timeless(right));
+});
+
+test('two players entered in each other’s place can be exchanged, before or after the first point', () => {
+    for (const points of [0, 3]) {
+        const [right, wrong] = [{}, { 4: '5', 5: '4' }].map(alpha => {
+            const app = startMatch({ alpha });
+            for (let i = 0; i < points; i++) point(app, i % 2 ? 'Alpha' : 'Bravo');
+            return app;
+        });
+        fixLineup(wrong, { 4: '4', 5: '5' });
+        assert.deepEqual(timeless(wrong), timeless(right));
+    }
+});
+
+test('a lineup correction that contradicts a recorded replacement is refused and changes nothing', () => {
+    const app = startMatch();
+    app.run("makeSubstitution(1, 2, '9', false)"); // 9 for 2
+    point(app, 'Alpha');
+    const before = matchState(app);
+    for (const alpha of [{ 4: '9' }, { 2: '3', 3: '2' }]) { // 9 came on, so did not start; 2 left from position 2
+        fixLineup(app, alpha);
+        assert.deepEqual(matchState(app), before);
+        assert.ok(shown(app, 'rotationSetupError'));
+        app.run('returnToSetupFromRotation()');
+    }
+    assert.ok(!shown(app, 'returnToSetupModal'), 'Cancel does not offer to abandon the match');
+    app.run('openLineupFix()');
+    assert.ok(!shown(app, 'rotationSetupError'), 'the next lineup screen starts without this error');
+});
+
+test('a starter who was sent off before the lineup was corrected can still be entered, and must then be replaced', () => {
+    const app = startMatch({ alpha: { 4: '7' } });
+    card(app, 'Alpha', '4', 'E'); // on the bench, as far as the app knows
+    assert.ok(!shown(app, 'subModal'));
+    app.run('openLineupFix()');
+    assert.equal(app.run("lineupBlockReason(1, '4')"), null);
+    app.run('closeLineupFix()');
+    fixLineup(app, { 4: '4' });
+    assert.ok(shown(app, 'subModal'));
+});
+
+test('leaving a lineup correction, by Cancel or by a reload, keeps the match and the next lineup screen as they were', () => {
+    const app = startMatch();
+    point(app, 'Bravo', 2);
+    const before = matchState(app);
+    app.run('openLineupFix()');
+    app.run('rotationSetupState').team1Rotation[4] = '7';
+    app.run('saveState()');
+    const reloaded = boot(app.store);
+    reloaded.run('restoreSavedMatch()');
+    assert.equal(reloaded.run('_currentScreen'), 'scoreboard');
+    assert.deepEqual(matchState(reloaded), before);
+    app.run('returnToSetupFromRotation()');
+    assert.deepEqual(matchState(app), before);
+    assert.ok(shown(app, 'scoreboard'));
+    winSet(app, 'Alpha');
+    nextSet(app);
+    assert.deepEqual(plain(app.state.log.filter(e => e.k === 'lineup').map(e => e.set)), [1, 2]);
+});
+
+test('correcting a lineup is offered only when the set has one in the log', () => {
+    const app = startMatch();
+    app.run('showSubModal(1, 4)');
+    assert.ok(shown(app, 'subFixLineup'));
+    const old = boot({ 'vb-match-state': JSON.stringify(oldSave()) });
+    old.run('showSubModal(1, 4)');
+    assert.ok(!shown(old, 'subFixLineup'));
 });
 
 test('the libero may be the captain (FIVB 2025-2028, chapter 5)', () => {

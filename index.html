@@ -727,6 +727,7 @@
             <p id="subCurrentPlayer"></p>
             <p id="subRuleNote" class="sub-rule-note hidden" role="status"></p>
             <div class="sub-options" id="subOptions"></div>
+            <button type="button" class="link-btn hidden" id="subFixLineup">Wrong number? Fix the lineup</button>
             <div class="confirm-buttons">
                 <button class="btn btn-secondary" id="cancelSub">Cancel</button>
                 <button class="btn btn-danger hidden" id="subExceptional">Exceptional</button>
@@ -785,7 +786,7 @@
                 </svg>
                 <span class="timer-text" id="setBreakText">3:00</span>
             </div>
-            <p class="set-break-toss hidden" id="setBreakToss">Deciding set: new coin toss. Check sides and first serve before the first point.</p>
+            <p class="set-break-toss hidden" id="setBreakToss">Deciding set: hold a new coin toss for sides and first serve.</p>
             <div class="confirm-buttons">
                 <button class="btn btn-secondary hidden" id="undoSetPoint">Undo Point</button>
                 <button class="btn btn-primary" id="continueSetBreak">Continue</button>
@@ -797,8 +798,8 @@
         <div class="modal-content decider-switch-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="deciderSwitchModalTitle">
             <div class="decider-switch-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg></div>
             <h2 id="deciderSwitchModalTitle">Switch Sides</h2>
-            <p class="decider-switch-subtitle">A team has reached 8 points in the deciding set.</p>
-            <p class="decider-switch-rule">FIVB Rule: teams change courts at 8 points in the final set.</p>
+            <p class="decider-switch-subtitle">A team has reached the halfway point of the deciding set.</p>
+            <p class="decider-switch-rule">FIVB rule: teams change courts at 8 points of a 15-point final set.</p>
             <div class="decider-switch-score" id="deciderSwitchScore"></div>
             <button class="btn btn-primary" id="confirmDeciderSwitch">Switch Sides</button>
         </div>
@@ -813,6 +814,17 @@
             <div class="confirm-buttons">
                 <button class="btn btn-secondary" id="cancelReturnToSetup">Cancel</button>
                 <button class="btn btn-danger" id="confirmReturnToSetup">Return to Setup</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="firstServeModal" class="modal hidden">
+        <div class="modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="firstServeTitle" aria-describedby="firstServeNote">
+            <h2 id="firstServeTitle">Who serves first?</h2>
+            <p class="confirm-subtitle" id="firstServeNote"></p>
+            <div class="confirm-buttons">
+                <button type="button" class="btn btn-first-serve" id="firstServe1"></button>
+                <button type="button" class="btn btn-first-serve" id="firstServe2"></button>
             </div>
         </div>
     </div>
@@ -959,7 +971,7 @@
 
     <div id="appNotice" class="app-notice"><span id="appNoticeText"></span><button type="button" id="appNoticeUndo" class="app-notice-btn hidden">Undo</button><button type="button" id="appNoticeClose" class="app-notice-btn" aria-label="Dismiss">&times;</button></div>
     <div id="appLive" class="sr-only" role="status" aria-live="polite"></div>
-    <footer class="credits">v4.35 | Created by Menon Pranto</footer>
+    <footer class="credits">v4.36 | Created by Menon Pranto</footer>
 
     <script src="app.js"></script>
     <script>

@@ -935,7 +935,8 @@ textarea:focus-visible,
 
 /* #rotationSetupSetScore — gold pill */
 #rotationSetupSetScore {
-    display: inline-block;
+    width: fit-content;
+    margin-inline: auto;
     padding: var(--sp-1) var(--sp-4);
     border: 1px solid rgba(var(--gold-rgb), 0.4);
     border-radius: var(--r-pill);
@@ -2341,6 +2342,20 @@ textarea:focus-visible,
 .confirm-buttons .btn {
     flex: 1;
 }
+
+/* Side by side like the teams on the scoreboard, in their colours. Names wrap (v4.26 rule). */
+.btn-first-serve {
+    min-width: 0;
+    min-height: 64px;
+    padding-block: var(--sp-2);
+    line-height: 1.15;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--side-ink);
+    background: linear-gradient(140deg, rgba(var(--side-rgb), 0.95) 0%, rgba(var(--side-rgb), 0.65) 100%);
+}
+#firstServe1 { --side-rgb: var(--side1-rgb); --side-ink: var(--side1-ink); }
+#firstServe2 { --side-rgb: var(--side2-rgb); --side-ink: var(--side2-ink); }
 
 /* ── Set Lead Charts ─────────────────────────────────────────────────────── */
 

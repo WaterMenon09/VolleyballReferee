@@ -138,7 +138,7 @@ const TEAM_PLAYERS_MAX = 30;
 const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
 const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
 
-const APP_VERSION = 'v4.35';
+const APP_VERSION = 'v4.36';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -146,6 +146,15 @@ const APP_VERSION = 'v4.35';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v4.36',
+        date: 'Dec 27, 2026',
+        changes: [
+            'Entered a wrong number in the starting lineup? Tap a player on court, then "Wrong number? Fix the lineup". The score and everything else stay, and the match sheet shows the right starter.',
+            'The app now asks who serves first in set 1 and in the deciding set. Before, it always gave the serve to the team on the left unless you changed it.',
+            'On the lineup screen, replacing a player takes two taps instead of three.'
+        ]
+    },
     {
         version: 'v4.35',
         date: 'Dec 27, 2026',
@@ -471,6 +480,9 @@ function showScreen(name) {
         const el = document.getElementById(id);
         if (el) el.classList.toggle('hidden', id !== name);
     });
+    // A new screen opens at its top. Not on load, where the browser restores the place, nor on an undo,
+    // which shows the scoreboard again.
+    if (document.body.dataset.screen && document.body.dataset.screen !== name) window.scrollTo(0, 0);
     // Screen-scoped CSS hook. #home needs it because .container caps at 800px and carries
     // app-bar top padding, both wrong for a full-width homepage — CSS collapses .container
     // on home rather than restructuring the markup the other four screens live in.
@@ -1207,6 +1219,7 @@ function showScoreboard() {
     for (const id of ['rotation1', 'rotation2']) {
         document.getElementById(id).classList.toggle('hidden', !state.hasRotation);
     }
+    askFirstServe();
 }
 
 function restoreSavedMatch() {
@@ -1389,6 +1402,8 @@ function init() {
     document.getElementById('cancelSub').addEventListener('click', closeSubModal);
     // `?.` and `hidden` in the markup: see undoMatchPoint above.
     document.getElementById('subExceptional')?.addEventListener('click', () => showSubModal(currentSubTeam, currentSubPosition, true));
+    document.getElementById('subFixLineup')?.addEventListener('click', openLineupFix);
+    [1, 2].forEach(team => document.getElementById(`firstServe${team}`)?.addEventListener('click', () => chooseFirstServe(team)));
     document.getElementById('cardsBtn')?.addEventListener('click', openCardModal);
     document.getElementById('closeCard')?.addEventListener('click', closeCardModal);
     document.getElementById('cardDelay')?.addEventListener('click', () => confirmSanction(() => giveDelay(_cardTeam)));
@@ -1520,11 +1535,7 @@ function routeInitialScreen() {
 // Entirely additive: no match-flow function behaves differently because this exists. The
 // only touchpoints are showScreen() (which owns #home like any other screen) and init().
 function initHome() {
-    // The bottom CTA sits ~4 screens down; without resetting scroll, #setup would open
-    // mid-page. Done here rather than in showScreen() so the four match screens keep
-    // their existing scroll behaviour untouched.
     const startScoring = () => {
-        window.scrollTo(0, 0);
         showScreen('setup');
         // Move focus to the new screen. Without this, activating a <button> leaves focus on a
         // now-hidden element, so a keyboard user's next Tab restarts from the app bar. Focus
@@ -2050,6 +2061,29 @@ function toggleService() {
     }
 }
 
+// Only the referee knows who won the toss: before set 1 and again before the deciding set (FIVB 7.1).
+// Whether it is still to be asked is read from the log, so undo and a reload are always right.
+function askFirstServe() {
+    const due = (state.currentSet === 1 || isDeciderSet()) && !state.currentSetPoints.length
+        && !state.log.some(e => e.set === state.currentSet && e.k !== 'lineup');
+    const modal = document.getElementById('firstServeModal');
+    if (!due || !modal) return;
+    document.getElementById('firstServeNote').textContent = isDeciderSet()
+        ? 'Deciding set: hold a new coin toss. To change sides, use the swap button after this.'
+        : 'As decided by the coin toss.';
+    document.getElementById('firstServe1').textContent = state.team1Name;
+    document.getElementById('firstServe2').textContent = state.team2Name;
+    modal.classList.remove('hidden');
+}
+
+// No undo step, like a lineup: the serve button changes it with one tap until the first point.
+function chooseFirstServe(team) {
+    document.getElementById('firstServeModal').classList.add('hidden');
+    state.serving = state.firstServer = team;
+    logEvent('first', team);
+    updateDisplay();
+}
+
 function performServiceSwitch() {
     pushSnapshot();
     state.serving = state.serving === 1 ? 2 : 1;
@@ -2235,7 +2269,7 @@ function closeSetBreakModal() {
     if (state.hasRotation) {
         showNewSetRotationSetup();
     } else {
-        showScreen('scoreboard');
+        showScoreboard();
         updateDisplay();
     }
 }
@@ -2567,6 +2601,7 @@ function showSubModal(team, position, exceptional = false) {
         noteEl.classList.toggle('hidden', lines.length === 0);
     }
     document.getElementById('subExceptional')?.classList.toggle('hidden', exceptional || !spare.length);
+    document.getElementById('subFixLineup')?.classList.toggle('hidden', !setLineup());
 
     modal.classList.remove('hidden');
 }
@@ -3999,7 +4034,7 @@ function shakeModal(contentEl) {
 // functions would leak on exactly that path; an observer on the class attribute catches every
 // hide path for free and keeps this change additive rather than a refactor of match-flow code.
 
-const MODAL_IDS = ['subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'deciderSwitchModal',
+const MODAL_IDS = ['firstServeModal', 'subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'deciderSwitchModal',
     'returnToSetupModal', 'serveSwitchModal', 'historyModal', 'sheetModal', 'changelogModal',
     'settingsModal', 'feedbackModal'];
 
@@ -4007,7 +4042,7 @@ const MODAL_IDS = ['subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'de
 // #timeoutModal and #setBreakModal own live intervals and a repeating vibration, and bypassing
 // their close functions would leave the device vibrating and the interval running silently.
 //
-// Two modals are deliberately absent below. Do not "complete" this table:
+// Three modals are deliberately absent below. Do not "complete" this table:
 //   - #setBreakModal: closeSetBreakModal() branches into showNewSetRotationSetup(), a full
 //     screen transition. Escape triggering screen navigation is a behaviour change, not an a11y
 //     fix, and this modal opens with no user gesture (an automatic timer). #continueSetBreak
@@ -4015,6 +4050,7 @@ const MODAL_IDS = ['subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'de
 //   - #deciderSwitchModal: its only close function (closeDeciderSwitchModal) sets
 //     state.deciderSideSwitched = true and calls swapTeams(). Wiring Escape to it would let a
 //     stray keypress silently perform the court switch. It is confirm-only, with no cancel path.
+//   - #firstServeModal: closing it without an answer would record a guess as the first serve.
 // Escape must never reach a confirm action — #returnToSetupModal and #serveSwitchModal map to
 // their CANCEL functions only, never confirmReturnToSetup() / confirmServeSwitch().
 const MODAL_ESCAPE_CLOSERS = {
@@ -4217,7 +4253,6 @@ function handleModalKeydown(e) {
 
 function showRotationSetup() {
     showScreen('rotationSetup');
-    document.getElementById('rotationSetupError').classList.add('hidden'); // from an abandoned lineup
 
     document.getElementById('rotationTeam1Name').textContent = state.team1Name;
     document.getElementById('rotationTeam2Name').textContent = state.team2Name;
@@ -4300,6 +4335,7 @@ function updatePrevRotationButtons() {
 // Why a player may not start this set, or null. With fewer than six left the team is incomplete
 // (FIVB 6.4.3): then nobody is blocked, so the match can still be recorded to its end.
 function lineupBlockReason(team, player) {
+    if (_fixingLineup) return null; // who did start, whatever happened to them since
     const [players, libero] = team === 1 ? [state.team1Players, state.team1Libero] : [state.team2Players, state.team2Libero];
     if (players.filter(p => p !== libero && !outReason(team, p)).length < 6) return null;
     return outReason(team, player);
@@ -4350,10 +4386,9 @@ function handlePositionClick(e) {
     const pos = parseInt(e.target.dataset.pos);
 
     const rotation = team === 1 ? rotationSetupState.team1Rotation : rotationSetupState.team2Rotation;
-    const wasFilled = rotation[pos] !== null;
     rotation[pos] = null;
-    rotationSetupState.selectedPosition = wasFilled ? null : pos;
-    rotationSetupState.selectedTeam = wasFilled ? null : team;
+    rotationSetupState.selectedPosition = pos;
+    rotationSetupState.selectedTeam = team;
     updateAvailablePlayers(team);
     updateRotationSetupDisplay();
     saveState();
@@ -4381,6 +4416,7 @@ function handlePlayerSelect(e) {
 }
 
 function updateRotationSetupDisplay() {
+    document.getElementById('rotationSetupError').classList.add('hidden'); // it was about the lineup before this change
     [1, 2].forEach(team => {
         const rotation = team === 1 ? rotationSetupState.team1Rotation : rotationSetupState.team2Rotation;
         const grid = document.getElementById(`rotationSetup${team}`);
@@ -4412,6 +4448,7 @@ function confirmRotationSetup() {
     if (team2Filled < 6) {
         errors.push(`${state.team2Name}: Please assign all 6 positions (${team2Filled}/6 filled)`);
     }
+    if (_fixingLineup && !errors.length) errors.push(...[1, 2].map(lineupFixProblem).filter(Boolean));
 
     const errorDiv = document.getElementById('rotationSetupError');
     if (errors.length > 0) {
@@ -4422,6 +4459,7 @@ function confirmRotationSetup() {
     }
 
     errorDiv.classList.add('hidden');
+    if (_fixingLineup) return saveLineupFix();
 
     state.team1Rotation = [
         rotationSetupState.team1Rotation[1],
@@ -4447,7 +4485,7 @@ function confirmRotationSetup() {
     rotationSetupState.team2Rotation = { 1: null, 2: null, 3: null, 4: null, 5: null, 6: null };
 
     // beginMatch() resets the match state, so it is for set 1 only.
-    if (rotationSetupState.isNewSet) showScreen('scoreboard');
+    if (rotationSetupState.isNewSet) showScoreboard();
     else beginMatch();
     const [A, B] = state.team1OriginalId === 'A'
         ? [state.team1Rotation, state.team2Rotation] : [state.team2Rotation, state.team1Rotation];
@@ -4455,7 +4493,77 @@ function confirmRotationSetup() {
     updateDisplay();
 }
 
+// ── Correcting a lineup (v4.36) ──────────────────────────────────────────────────────────
+// A wrong number in a starting lineup is a mistake in the record, not a substitution. The lineup screen
+// opens on this set's lineups, and saving puts the right player in the wrong one's place everywhere in
+// the set: log, court, substitutions and every undo step. No undo step of its own: correct it again.
+let _fixingLineup = false;
+
+const setLineup = () => state.log.find(e => e.k === 'lineup' && e.set === state.currentSet);
+const lineupStart = team => setLineup()[state[`team${team}OriginalId`]];
+const lineupEntered = team => Object.values(rotationSetupState[`team${team}Rotation`]);
+
+function openLineupFix() {
+    closeSubModal();
+    showRotationSetup();
+    _fixingLineup = true;
+    for (const team of [1, 2]) {
+        lineupStart(team).forEach((p, i) => { rotationSetupState[`team${team}Rotation`][i + 1] = p; });
+        updateAvailablePlayers(team);
+    }
+    updateRotationSetupDisplay();
+    document.querySelectorAll('.use-prev-rotation').forEach(btn => { btn.style.display = 'none'; });
+    document.querySelector('#rotationSetup h2').textContent = 'Fix Starting Lineups';
+    const note = document.getElementById('rotationSetupSetScore');
+    note.textContent = `Who started set ${state.currentSet}? The score and everything recorded since stay.`;
+    note.classList.remove('hidden');
+    document.getElementById('confirmRotation').textContent = 'Save Lineups';
+    document.getElementById('returnToSetupFromRotation').textContent = 'Cancel';
+}
+
+function closeLineupFix() {
+    _fixingLineup = false;
+    document.getElementById('confirmRotation').textContent = 'Start Match';
+    document.getElementById('returnToSetupFromRotation').textContent = 'Return to Setup';
+    showScoreboard();
+    updateDisplay();
+}
+
+// Why this correction cannot be saved, or null. Someone who has already come on or gone off this set is
+// tied to a place by that record. Which of the two is wrong would be a guess, so it is refused.
+function lineupFixProblem(team) {
+    const id = state[`team${team}OriginalId`], start = lineupStart(team);
+    const used = state.log.filter(e => e.set === state.currentSet && e.t === id && e.in).flatMap(e => [e.in, e.out]);
+    const player = lineupEntered(team).find((p, i) => p !== start[i] && used.includes(p));
+    return player ? `${state[`team${team}Name`]}: #${player} has already come on or gone off in this set. Undo back to before that, then fix the lineup.` : null;
+}
+
+function saveLineupFix() {
+    let changed = false;
+    for (const team of [1, 2]) {
+        const id = state[`team${team}OriginalId`], start = lineupStart(team), entered = lineupEntered(team);
+        if (entered.every((p, i) => p === start[i])) continue;
+        changed = true;
+        const right = p => entered[start.indexOf(p)] ?? p;
+        for (const e of state.log) {
+            if (e.set !== state.currentSet) continue;
+            if (e.k === 'lineup') e[id] = [...entered];
+            else if (e.t === id && e.in) Object.assign(e, { in: right(e.in), out: right(e.out) }); // cards stay with their number
+        }
+        for (const step of [state, ...state.pointHistory.filter(s => s.currentSet === state.currentSet)]) {
+            step[`team${team}Rotation`] = step[`team${team}Rotation`].map(right);
+            for (let sub of Object.values(step[`team${team}Subs`])) for (; sub; sub = sub.under) sub.original = right(sub.original);
+            for (const pair of step[`team${team}SubPairs`]) Object.assign(pair, { starter: right(pair.starter), sub: right(pair.sub) });
+        }
+        state[`lastStartingRotation${team}`] = [...entered];
+    }
+    closeLineupFix();
+    if (changed) showNotice('Lineup corrected.');
+    askForSubstitute(); // the right player may have been sent off already
+}
+
 function returnToSetupFromRotation() {
+    if (_fixingLineup) return closeLineupFix();
     if (matchIsLive()) {
         // Mid-match (set 2+): abandoning here forfeits an in-progress match, so confirm first.
         showReturnToSetupModal();
@@ -4608,6 +4716,7 @@ function eventText(e, name = id => (id === state.team1OriginalId ? state.team1Na
         case 'lib': return `${team} libero replacement: #${e.in} in, #${e.out} out`;
         case 'to': return `Timeout ${team}`;
         case 'tto': return 'Technical timeout';
+        case 'first': return `First serve: ${team}`;
         case 'serve': return `Serve changed to ${team}`;
         case 'sides': return 'Teams changed sides';
         case 'lineup': return `Starting lineups: ${name('A')} ${e.A.join(', ')}. ${name('B')} ${e.B.join(', ')}`;
@@ -4628,7 +4737,7 @@ function renderEventLog() {
 
 // The match record. Teams are 'A'/'B' (their permanent OriginalId), never a side, so side swaps
 // need no remap. `l` is the team on the left court; `a`/`b` are the scores of teams A and B.
-// Kinds: pt (sv = who served, pen = from a penalty), sub (ex = exceptional), lib, to, tto, serve,
+// Kinds: first (who serves first), pt (sv = who served, pen = from a penalty), sub (ex = exceptional), lib, to, tto, serve,
 // lineup, sides (deciding-set switch), card, delay (see giveSanction).
 function logEvent(k, side, extra) {
     const aIsLeft = state.team1OriginalId === 'A';

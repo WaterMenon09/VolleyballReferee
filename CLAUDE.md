@@ -122,7 +122,7 @@ Five views in `index.html`, toggled via the `hidden` class. **Never toggle one d
 4. `#scoreboard` — active game screen
 5. `#matchResult` — post-match result
 
-Twelve modals in `index.html`: `#subModal`, `#cardModal`, `#timeoutModal` (`timeoutDuration`, default 30 s;
+Thirteen modals in `index.html`: `#firstServeModal`, `#subModal`, `#cardModal`, `#timeoutModal` (`timeoutDuration`, default 30 s;
 technical timeouts reuse it at a fixed 60 s), `#setBreakModal` (`setBreakDuration`, default 3 min),
 `#returnToSetupModal`, `#deciderSwitchModal` (at `ceil(finalSetPoints / 2)` in the deciding set — 8
 by default), `#serveSwitchModal`, `#settingsModal`, `#feedbackModal` (Web3Forms), `#historyModal`, `#sheetModal`,
@@ -218,6 +218,33 @@ step, so one undo takes back both; the point carries `pen` for the match sheet.
   every point.
 - **`lineupBlockReason()` blocks nobody once fewer than six players may play:** the lineup screen has no
   way out except abandoning the match.
+
+### Who serves first (v4.36)
+
+A coin toss decides it before set 1 and again before the deciding set (FIVB 7.1), so the app asks, in
+`#firstServeModal`; the sets between alternate by themselves (see Set break flow). `askFirstServe()` runs at the
+end of `showScoreboard()`: **show the scoreboard only through `showScoreboard()`, never `showScreen('scoreboard')`,**
+or the question is skipped.
+
+- **Whether it is due is read from `state.log`, with no flag of its own:** set 1 or the decider, no point yet, and
+  nothing logged for the set but its lineup. So undo and a reload need no extra code.
+- The answer is a `first` entry with no undo step, like a lineup. Until the first point, the serve button changes it
+  with one tap.
+
+### Correcting a starting lineup (v4.36)
+
+`openLineupFix()` (from `#subFixLineup` in the substitution dialog) opens `#rotationSetup` with `_fixingLineup`
+set; that screen's two buttons then save or cancel. `saveLineupFix()` renames players in place, for the running
+set only: its `lineup`, `sub` and `lib` log entries, and `state` plus every undo step of the set.
+
+- **It is a rename, not an action:** no undo step and no log entry of its own. This is the one place that edits
+  existing log entries, which is safe only because every undo step is renamed with them.
+- **A new per-team snapshot field that holds jersey numbers must be renamed there too.** The test compares a
+  corrected match with one entered right at every undo step, so it catches a field its script uses.
+- **It refuses to put in, or move, a player who already came on or went off in the set** (`lineupFixProblem()`): the
+  record would then say two different things, and choosing one would be a guess. A wrong starter who was replaced
+  since can be corrected. Cards stay with the number they were given to.
+- **`_fixingLineup` is never saved,** so a reload returns to the scoreboard with nothing changed.
 
 ### Match sheet (v4.35)
 
@@ -350,9 +377,9 @@ as `#undoSetPoint`, `#undoMatchPoint`, `#cardsBtn`, `#eventLog` and `#subExcepti
 ### Modal focus trap and dialog a11y (v4.24)
 
 (`stashModalInvoker()` skips `.app-notice` so focus never returns to the v4.31 toast. The toast is
-not a modal; the count stays 12.)
+not a modal; it is not in the count.)
 
-All twelve modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
+All thirteen modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
 each modal's `class` attribute** — `observeModalVisibility()`, registered in `init()` — **not** by
 setup/teardown calls inside their open/close functions.
 
@@ -364,11 +391,12 @@ close functions leaks on exactly those paths. Observing the class attribute catc
 The observer compares the **net transition across the mutation batch** (`mutations[0].oldValue` vs the
 live `classList`), so a redundant re-hide of an already-hidden modal cannot fire a phantom close.
 
-**The Escape table (`MODAL_ESCAPE_CLOSERS`) has two deliberate omissions. Do not "complete" it:**
+**The Escape table (`MODAL_ESCAPE_CLOSERS`) has three deliberate omissions. Do not "complete" it:**
 
 - **`#deciderSwitchModal`** — its only close function sets `state.deciderSideSwitched = true` and calls
   `swapTeams()`. It is a confirm-only acknowledgement with no cancel path, so Escape would let a stray
   keypress silently perform the court switch.
+- **`#firstServeModal`** — closing it without an answer would record a guess as the first serve.
 - **`#setBreakModal`** — `closeSetBreakModal()` branches into `showNewSetRotationSetup()`, a full screen
   transition. Escape as screen navigation is a behaviour change, not an a11y fix, and this modal opens
   automatically on the set-winning point, not from any action aimed at opening it.
@@ -395,7 +423,7 @@ leaves them running.
 - `role="dialog"` / `aria-modal="true"` / `aria-labelledby` live on **`.modal-content`** (the element
   that takes focus), not the `.modal` backdrop. The four backdrop-dismiss handlers compare
   `e.target === <wrapper>`, so the wrapper must keep its identity — do not move those attributes back.
-- In `index.html`, a grep for `role="dialog"` and for `aria-modal` must each return exactly **12**
+- In `index.html`, a grep for `role="dialog"` and for `aria-modal` must each return exactly **13**
   (the guides contain none; an unscoped repo grep also matches this file).
 
 ### In-app changelog (v4.22)
@@ -434,6 +462,8 @@ invariant 1 above.
 
 **Maintenance traps:**
 
+- **It also scrolls a new screen to its top (v4.36),** so no caller does. It leaves the first load alone (the
+  browser restores the place on reload and Back) and the same screen shown again, as every undo does.
 - **Modals are out of scope.** They overlay screens and the v4.24 `MutationObserver` system owns
   them. Do not route modal visibility through `showScreen()`.
 - **`#rotation1` / `#rotation2` are not screens.** They are `.rotation-grid` panels *inside*
@@ -442,7 +472,7 @@ invariant 1 above.
 - **One deliberate omission. Do not "complete" it.** `showSetBreakModal()` hides `#scoreboard` as
   a modal backdrop without showing any screen — there is no target screen to pass, and zero
   visible screens is the correct state for a set break (see invariant 1's exception). Its
-  partner `closeSetBreakModal()` *does* route through `showScreen()` — `'scoreboard'` without
+  partner `closeSetBreakModal()` *does* route through `showScreen()` — via `showScoreboard()` without
   rotation tracking, `'rotationSetup'` (via `showNewSetRotationSetup()`) with it.
 - **Keep the `if (el)` null guard inside `showScreen()`.** Every current `SCREEN_IDS` entry does
   exist in `index.html`, so the guard is unreachable today — it is there so `SCREEN_IDS` *may*

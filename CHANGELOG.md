@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 
+## v4.36 — 2026-12-27
+
+A wrong number in a starting lineup can be corrected, and the app asks who serves first.
+
+### Added
+
+- **Who serves first?** The app asks before set 1 and before the deciding set, where a coin toss decides (FIVB 7.1). Before, it silently gave the serve to the team on the left. If the referee didn't notice, the rotation and the service rounds on the sheet were wrong from the first point. The answer is in the match log and the export. Until the first point, the serve button still changes it with one tap.
+- **Fix the lineup.** Tap a player on court, then "Wrong number? Fix the lineup". It opens the lineups this set started with; put the right player in and save. The score, timeouts, cards and undo history stay, and the match sheet shows the corrected starter. Before, the only way was to record a substitution that never happened, or to abandon the match.
+
+### Changed
+
+- On the lineup screen, a position you clear stays selected, so replacing a player takes two taps instead of three.
+- The match score above the lineups is centred on wide screens.
+- Every screen opens at its top. On a phone, the lineup screen used to open with the first team out of view, and the scoreboard with the team names cut off.
+- The court change message no longer says "8 points" when the deciding set has another length.
+- An error on the lineup screen goes away as soon as the lineup is changed. Before, it stayed until the next try and asked for something already fixed.
+- The reminder in the break before a deciding set is shorter, since the app now asks about the serve itself.
+
+### Known limits
+
+- Only the set being played can be corrected.
+- The player you put in must not have come on or gone off in this set already, because the record would then contradict itself. The app names them and asks you to undo back to before that. That includes a substitution recorded to hide the mistake.
+- Not offered in the running set of a match that began before v4.33.
+
+### Internal
+
+- The correction renames players in the set's log and undo steps. 1,010 random matches corrected late ended equal to the same match entered right, at every undo step.
+
 ## v4.35 — 2026-12-27
 
 The match sheet: the third of three releases towards a printable match record.
