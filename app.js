@@ -4911,13 +4911,13 @@ function checkSetWin() {
     const pointsToWin = getPointsToWin();
     const score1 = state.team1Score;
     const score2 = state.team2Score;
-    const lead = Math.abs(score1 - score2);
 
     let setWinner = null;
 
-    if (score1 >= pointsToWin && lead >= MIN_LEAD) {
+    // The lead has a side: at 25:27 both teams have 25 points, but only one is two ahead.
+    if (score1 >= pointsToWin && score1 - score2 >= MIN_LEAD) {
         setWinner = 1;
-    } else if (score2 >= pointsToWin && lead >= MIN_LEAD) {
+    } else if (score2 >= pointsToWin && score2 - score1 >= MIN_LEAD) {
         setWinner = 2;
     }
 

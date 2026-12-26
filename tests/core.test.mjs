@@ -1329,6 +1329,23 @@ test('the printed sheet escapes what the referee typed', () => {
     assert.match(html, /&lt;img src=x&gt;/);
 });
 
+test('after 25:25 the set goes to the team that is two points ahead, on either side of the court', () => {
+    for (const [winner, loser] of [['Alpha', 'Bravo'], ['Bravo', 'Alpha']]) {
+        const app = startMatch({ sets: 3 });
+        const longSet = level => {
+            for (let i = 0; i < level; i++) { point(app, winner); point(app, loser); if (shown(app, 'deciderSwitchModal')) app.run('closeDeciderSwitchModal()'); }
+            point(app, winner, 2);
+        };
+        longSet(25); nextSet(app);
+        assert.equal(app.state[`team${sideOf(app, winner)}Sets`], 1, `${winner} won 27:25`);
+        winSet(app, loser); nextSet(app);
+        longSet(15); // the deciding set, 17:15
+        assert.equal(app.state.matchOver, true);
+        assert.equal(history(app)[0].winner, winner);
+        assert.equal(sheet(app).sum[winner === app.run('matchRecord().teams.A.name') ? 'A' : 'B'].W, 2, 'the sheet agrees');
+    }
+});
+
 // ── sw.js ──
 function bootWorker({ network, cached = {} }) {
     const on = {}, added = [];
