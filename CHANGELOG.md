@@ -19,6 +19,9 @@ A wrong number in a starting lineup can be corrected, and the app asks who serve
 
 - On the lineup screen, a position you clear stays selected, so replacing a player takes two taps instead of three.
 - The match score above the lineups is centred on wide screens.
+- Every screen opens at its top. On a phone, the lineup screen used to open with the first team out of view, and the scoreboard with the team names cut off.
+- The court change message no longer says "8 points" when the deciding set has another length.
+- An error on the lineup screen goes away as soon as the lineup is changed. Before, it stayed until the next try and asked for something already fixed.
 - The reminder in the break before a deciding set is shorter, since the app now asks about the serve itself.
 
 ### Known limits

@@ -462,6 +462,8 @@ invariant 1 above.
 
 **Maintenance traps:**
 
+- **It also scrolls a new screen to its top (v4.36),** so no caller does. It leaves the first load alone (the
+  browser restores the place on reload and Back) and the same screen shown again, as every undo does.
 - **Modals are out of scope.** They overlay screens and the v4.24 `MutationObserver` system owns
   them. Do not route modal visibility through `showScreen()`.
 - **`#rotation1` / `#rotation2` are not screens.** They are `.rotation-grid` panels *inside*

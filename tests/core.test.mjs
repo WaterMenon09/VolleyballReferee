@@ -571,7 +571,21 @@ test('a court tile still says who was replaced after the libero has covered it',
     assert.equal(app.state.team1Subs[3]?.original, '5');
 });
 
-test('the lineup screen opens without the previous error', () => {
+test('every new screen opens at its top, and an undo leaves the page where it is', () => {
+    const app = boot();
+    app.run('var jumps = 0; window.scrollTo = () => { jumps++; }');
+    const jumps = () => { const n = app.run('jumps'); app.run('jumps = 0'); return n; };
+    app.run("delete document.body.dataset.screen; showScreen('home')");
+    assert.equal(jumps(), 0, 'the browser puts a reloaded page back where it was');
+    for (const screen of ['setup', 'rotationSetup', 'scoreboard']) {
+        app.run(`showScreen('${screen}')`);
+        assert.equal(jumps(), 1, screen);
+    }
+    app.run("showScreen('scoreboard')"); // what an undo does
+    assert.equal(jumps(), 0);
+});
+
+test('a lineup error goes away when the lineup changes or the screen opens again', () => {
     const app = startMatch();
     const open = () => { app.run('resetToSetup()'); app.state.hasRotation = true; app.run('showRotationSetup()'); };
     open();
@@ -579,6 +593,11 @@ test('the lineup screen opens without the previous error', () => {
     assert.ok(shown(app, 'rotationSetupError'));
     open();
     assert.ok(!shown(app, 'rotationSetupError'));
+
+    app.run('confirmRotationSetup()');
+    assert.ok(shown(app, 'rotationSetupError'));
+    app.run("handlePositionClick({ target: { dataset: { team: '1', pos: '1' } } })");
+    assert.ok(!shown(app, 'rotationSetupError'), 'the error is about the lineup as it was, so any change takes it away');
 });
 
 // Corrects Alpha's lineup of this set the way the screen does. `alpha`: { position: jersey }.
@@ -655,8 +674,9 @@ test('a lineup correction that contradicts a recorded replacement is refused and
         assert.ok(shown(app, 'rotationSetupError'));
         app.run('returnToSetupFromRotation()');
     }
-    assert.ok(!shown(app, 'rotationSetupError'), 'the next lineup screen starts without this error');
     assert.ok(!shown(app, 'returnToSetupModal'), 'Cancel does not offer to abandon the match');
+    app.run('openLineupFix()');
+    assert.ok(!shown(app, 'rotationSetupError'), 'the next lineup screen starts without this error');
 });
 
 test('a starter who was sent off before the lineup was corrected can still be entered, and must then be replaced', () => {

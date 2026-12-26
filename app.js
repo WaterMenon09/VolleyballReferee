@@ -480,6 +480,9 @@ function showScreen(name) {
         const el = document.getElementById(id);
         if (el) el.classList.toggle('hidden', id !== name);
     });
+    // A new screen opens at its top. Not on load, where the browser restores the place, nor on an undo,
+    // which shows the scoreboard again.
+    if (document.body.dataset.screen && document.body.dataset.screen !== name) window.scrollTo(0, 0);
     // Screen-scoped CSS hook. #home needs it because .container caps at 800px and carries
     // app-bar top padding, both wrong for a full-width homepage — CSS collapses .container
     // on home rather than restructuring the markup the other four screens live in.
@@ -1532,11 +1535,7 @@ function routeInitialScreen() {
 // Entirely additive: no match-flow function behaves differently because this exists. The
 // only touchpoints are showScreen() (which owns #home like any other screen) and init().
 function initHome() {
-    // The bottom CTA sits ~4 screens down; without resetting scroll, #setup would open
-    // mid-page. Done here rather than in showScreen() so the four match screens keep
-    // their existing scroll behaviour untouched.
     const startScoring = () => {
-        window.scrollTo(0, 0);
         showScreen('setup');
         // Move focus to the new screen. Without this, activating a <button> leaves focus on a
         // now-hidden element, so a keyboard user's next Tab restarts from the app bar. Focus
@@ -4254,7 +4253,6 @@ function handleModalKeydown(e) {
 
 function showRotationSetup() {
     showScreen('rotationSetup');
-    document.getElementById('rotationSetupError').classList.add('hidden'); // from an abandoned lineup
 
     document.getElementById('rotationTeam1Name').textContent = state.team1Name;
     document.getElementById('rotationTeam2Name').textContent = state.team2Name;
@@ -4418,6 +4416,7 @@ function handlePlayerSelect(e) {
 }
 
 function updateRotationSetupDisplay() {
+    document.getElementById('rotationSetupError').classList.add('hidden'); // it was about the lineup before this change
     [1, 2].forEach(team => {
         const rotation = team === 1 ? rotationSetupState.team1Rotation : rotationSetupState.team2Rotation;
         const grid = document.getElementById(`rotationSetup${team}`);
@@ -4507,7 +4506,6 @@ const lineupEntered = team => Object.values(rotationSetupState[`team${team}Rotat
 function openLineupFix() {
     closeSubModal();
     showRotationSetup();
-    window.scrollTo(0, 0); // the explanation is at the top, and the score is too on the way back
     _fixingLineup = true;
     for (const team of [1, 2]) {
         lineupStart(team).forEach((p, i) => { rotationSetupState[`team${team}Rotation`][i + 1] = p; });
@@ -4525,11 +4523,9 @@ function openLineupFix() {
 
 function closeLineupFix() {
     _fixingLineup = false;
-    document.getElementById('rotationSetupError').classList.add('hidden');
     document.getElementById('confirmRotation').textContent = 'Start Match';
     document.getElementById('returnToSetupFromRotation').textContent = 'Return to Setup';
     showScoreboard();
-    window.scrollTo(0, 0);
     updateDisplay();
 }
 
