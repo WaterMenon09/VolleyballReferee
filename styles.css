@@ -3413,6 +3413,92 @@ textarea:focus-visible,
     color: var(--error-text);
 }
 
+/* ── Cards, delays and the match log (v4.34) ─────────────────────────────── */
+/* A player who was sent off and is still on court. After .team1/.team2 .rotation-pos, whose colour it replaces. */
+.team .rotation-pos.out {
+    border-color: var(--error-text);
+    background: var(--error-bg);
+    color: var(--error-text);
+    text-decoration: line-through;
+}
+
+.available-note {
+    flex-basis: 100%;
+    font-size: 0.85rem;
+    color: var(--ink-65);
+}
+
+.card-teams, .card-types {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--sp-2);
+    margin-bottom: var(--sp-4);
+}
+
+.card-pick {
+    min-height: 48px;
+    min-width: 0;
+    display: flex; align-items: center; justify-content: center; gap: var(--sp-1);
+    padding: var(--sp-2);
+    background: var(--surface-2);
+    border: 1px solid var(--stroke-2);
+    border-radius: var(--r-sm);
+    font: 600 0.95rem/1.2 var(--font-body);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.card-pick:hover { background: var(--surface-3); }
+.card-pick:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.card-pick small { display: block; margin-top: 2px; font-weight: 400; font-size: 0.78rem; color: var(--ink-65); }
+.card-types .card-pick { justify-content: flex-start; text-align: left; }
+.card-types .card-pick span { margin-left: var(--sp-1); }
+.card-delay { width: 100%; }
+
+.card-pick[aria-pressed="true"],
+.card-pick.suggested,
+.sub-option[aria-pressed="true"] {
+    border-color: var(--gold);
+    background: rgba(var(--gold-rgb), 0.15);
+}
+
+/* the dialog scrolls, so the list needs no scroller of its own */
+#cardPeople { grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); max-height: none; overflow: visible; }
+
+.sub-option:disabled { opacity: 0.35; cursor: default; }
+
+.card-number {
+    width: 100%;
+    min-height: 48px;
+    text-align: center;
+}
+
+.card-ico { flex: none; width: 14px; height: 20px; border-radius: 2px; background: #f5c842; }
+.card-ico.r { background: #e5393b; }
+.card-ico.joined { margin-left: -12px; transform: rotate(14deg); } /* expulsion: both cards in one hand */
+
+.event-log { margin-top: var(--sp-3); }
+.event-log summary {
+    min-height: 44px;
+    display: flex; align-items: center;
+    font: 600 0.9rem/1 var(--font-body);
+    color: var(--ink-85);
+    cursor: pointer;
+}
+.event-log summary::before { content: '▸'; width: 22px; color: var(--gold); }
+.event-log[open] summary::before { content: '▾'; }
+.event-log summary:focus-visible,
+.event-list:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.event-log-note { font-size: 0.82rem; color: var(--ink-65); margin-bottom: var(--sp-2); }
+.event-list { max-height: 260px; overflow-y: auto; list-style: none; }
+.event-list li {
+    padding: var(--sp-2) 0;
+    border-top: 1px solid var(--stroke-1);
+    font-size: 0.9rem; line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.event-list b { font-variant-numeric: tabular-nums; color: var(--gold); margin-right: var(--sp-1); }
+
 /* ── Modal focus accessibility (Batch E / Task 4) ───────────────────────────
    .modal-content is focused programmatically on open (app.js onModalOpen()) so a screen reader
    announces the dialog's aria-labelledby title instead of landing on a "Close"/"Cancel" button.

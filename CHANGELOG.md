@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 
+## v4.34 — 2026-12-26
+
+Cards, delays, and what to do when a player can't continue. Second of three releases towards a printable match record.
+
+### Added
+
+- **Cards & Delays**, a button in the middle of the scoreboard: warning, penalty, expulsion or disqualification for a player or a member of staff (coach, two assistant coaches, therapist, doctor). The dialog shows the person's earlier cards and marks the usual next step (FIVB 21.4.2); the referee decides. A match without player lists takes a typed number.
+- **Delay sanctions.** One button per team: the first delay in the match is a warning, every later one a penalty (FIVB 16.2).
+- **A penalty is scored for you.** The opponent gets the point, the serve and the rotation. One undo takes back the card and the point together.
+- **Players who are sent off stay off.** An expelled player can't be picked for the rest of the set, a disqualified one for the rest of the match, in substitutions, lineups and "Use previous rotation". If they are on court, the substitution dialog opens for them and their tile is marked until they are replaced. The libero can't stand in for them.
+- **Exceptional substitution (FIVB 15.7)** for an injured, ill or sent-off player when no legal substitute is left, or only one who may be injured too. It doesn't count toward the limit, and the player who leaves can't return in the match. Before, every option was greyed out.
+- **Match log** under the point timeline: every action with its set and score, newest first. Like the timeline, it is not shown on a phone held sideways.
+
+### Changed
+
+- With fewer than six players left who may play, the lineup screen lets the referee pick anyone, so a match with an incomplete team (FIVB 6.4.3) can still be recorded.
+- When one dialog opens another, keyboard focus stays in the second one and returns to where the first was opened from.
+
+### Internal
+
+- Who is out is worked out from `state.log` (`outReason()`), never stored, so undo needs nothing extra. New log kinds: `card` and `delay`; new flags: `pen` on a point, `ex` on a substitution.
+- The "covered by the libero" guard moved into `substitutionBlockReason()`; the dialog and `makeSubstitution()` each had a copy.
+
 ## v4.33 — 2026-12-26
 
 Undo covers every action, and the app now keeps a log of the match. First of three releases towards a printable match record.

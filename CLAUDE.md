@@ -122,7 +122,7 @@ Five views in `index.html`, toggled via the `hidden` class. **Never toggle one d
 4. `#scoreboard` — active game screen
 5. `#matchResult` — post-match result
 
-Ten modals in `index.html`: `#subModal`, `#timeoutModal` (`timeoutDuration`, default 30 s;
+Eleven modals in `index.html`: `#subModal`, `#cardModal`, `#timeoutModal` (`timeoutDuration`, default 30 s;
 technical timeouts reuse it at a fixed 60 s), `#setBreakModal` (`setBreakDuration`, default 3 min),
 `#returnToSetupModal`, `#deciderSwitchModal` (at `ceil(finalSetPoints / 2)` in the deciding set — 8
 by default), `#serveSwitchModal`, `#settingsModal`, `#feedbackModal` (Web3Forms), `#historyModal`,
@@ -138,8 +138,7 @@ selected slot is deliberately not restored.
 `updateDisplay()` renders the **scoreboard** and ends with `saveState()`; end scoreboard-affecting
 mutations with it. Other screens have their own renderers (`renderFinalScore()`,
 `updateRotationSetupDisplay()`), and some mutations call `saveState()` without rendering
-(rotation-setup picks, `startMatch()`, `showNewSetRotationSetup()`,
-`maybeTriggerTechnicalTimeout()`).
+(rotation-setup picks, `startMatch()`, `showNewSetRotationSetup()`).
 
 ### Settings and rules
 
@@ -163,7 +162,7 @@ its own branch **there**.
 ### Undo system
 
 `pushSnapshot()` pushes one step onto `state.pointHistory` before every point, timeout, substitution,
-libero replacement and serve change (v4.33; points only before). `undoLastAction()` pops it, restores
+libero replacement, serve change and card (v4.33; points only before). `undoLastAction()` pops it, restores
 every field in it and clears `matchOver`. `#setBreakModal` and `#matchResult` have undo buttons too.
 Names, players and `OriginalId`s are never snapshotted.
 
@@ -192,7 +191,8 @@ Names, players and `OriginalId`s are never snapshotted.
 
 ### Match log (v4.33)
 
-`state.log` is the append-only record the match sheet will be built from; nothing shows it yet.
+`state.log` is the append-only record the match sheet is built from; `#eventLog` lists it, through
+`eventText()`, and is rendered only while it is open.
 `logEvent(k, side, extra)` writes `{k, set, t, l, a, b, at, …}`. **Teams are `'A'`/`'B'` (`OriginalId`),
 never a side**, so no swap ever remaps it. `l` is the team on the left court: a manual swap has no entry
 of its own, so without `l` nothing records it. `state.partial` is true for a match begun before v4.33.
@@ -201,6 +201,23 @@ of its own, so without `l` nothing records it. `state.partial` is true for a mat
   log a libero exit, change the set and swap sides.
 - `makeSubstitution()` decides sub or libero with `isLiberoReturn()` **before** it mutates.
 - `beginMatch()` calls `resetMatchState()`, so the set 1 lineup is logged after it.
+
+### Cards and sending off (v4.34)
+
+`giveCard()` and `giveDelay()` go through `giveSanction()`. A person is `{ who: jersey }` or
+`{ staff: code }`, never one shared field: a jersey may be the letter "C". A penalty (either kind) calls
+`addPoint(opponent, [kind, entry])`, which logs the card **before** the point and inside the same undo
+step, so one undo takes back both; the point carries `pen` for the match sheet.
+
+- **Who is out is derived from the log (`outReason()`), never stored.** Expulsion lasts for its set,
+  disqualification and an exceptional exit for the match. Every place that lets a player on court asks it.
+- **An exceptional substitution (FIVB 15.7)** is offered when at most one legal substitute is left: the
+  app cannot know who is injured, and that one is usually the starter who went off hurt. It records a pair with `ex`, which `subEntriesUsed()` skips, and drops the slot's `subs[]` entry.
+- **A covered player who is sent off comes back on when the libero leaves**, so `addPoint()` ends with
+  `askForSubstitute()`. That stays quiet when nobody can come on, or it would open an empty dialog after
+  every point.
+- **`lineupBlockReason()` blocks nobody once fewer than six players may play:** the lineup screen has no
+  way out except abandoning the match.
 
 ### Rotation array layout
 
@@ -295,16 +312,16 @@ document-level `keydown` listener in `init()` gives them Enter and Space. Player
 choices are real `<button>`s built in JS. A blocked substitute is `aria-disabled`, never `disabled`, so
 its reason stays reachable. **Markup new in a release runs with the previous `app.js` for one load**
 (network-first page, cache-first script): ship a new control `hidden` and reveal it where it is bound,
-as `#undoSetPoint` and `#undoMatchPoint` do.
+as `#undoSetPoint`, `#undoMatchPoint`, `#cardsBtn`, `#eventLog` and `#subExceptional` do.
 
 ### Modal focus trap and dialog a11y (v4.24)
 
 (`stashModalInvoker()` skips `.app-notice` so focus never returns to the v4.31 toast. The toast is
-not a modal; the count stays 10.)
+not a modal; the count stays 11.)
 
-All ten modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
+All eleven modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
 each modal's `class` attribute** — `observeModalVisibility()`, registered in `init()` — **not** by
-setup/teardown calls inside the ten open/close functions.
+setup/teardown calls inside their open/close functions.
 
 **Why the observer, and why it must stay one:** `confirmReturnToSetup()` force-hides `#setBreakModal`
 and `#deciderSwitchModal` with `classList.add('hidden')` directly, deliberately bypassing their close
@@ -345,7 +362,7 @@ leaves them running.
 - `role="dialog"` / `aria-modal="true"` / `aria-labelledby` live on **`.modal-content`** (the element
   that takes focus), not the `.modal` backdrop. The four backdrop-dismiss handlers compare
   `e.target === <wrapper>`, so the wrapper must keep its identity — do not move those attributes back.
-- In `index.html`, a grep for `role="dialog"` and for `aria-modal` must each return exactly **10**
+- In `index.html`, a grep for `role="dialog"` and for `aria-modal` must each return exactly **11**
   (the guides contain none; an unscoped repo grep also matches this file).
 
 ### In-app changelog (v4.22)

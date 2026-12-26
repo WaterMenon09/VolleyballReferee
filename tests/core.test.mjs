@@ -206,11 +206,12 @@ test('a refused action leaves no undo step', () => {
 test('each undo in a random match restores exactly the state before that action', () => {
     let seed = 7;
     const rand = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+    let exceptional = 0;
     for (let round = 0; round < 12; round++) {
-        const app = startMatch({ settings: { regularSetPoints: 9, finalSetPoints: 9, technicalTimeouts: true, substitutionsPerSet: 6 } });
+        const app = startMatch({ settings: { regularSetPoints: 9, finalSetPoints: 9, technicalTimeouts: true, substitutionsPerSet: 2 } });
         const before = [];
         for (let i = 0; i < 160 && !app.state.matchOver; i++) {
-            const team = 1 + rand(2), position = 1 + rand(6), action = rand(20);
+            const team = 1 + rand(2), position = 1 + rand(6), action = rand(24);
             const set = app.state.currentSet, steps = app.state.pointHistory.length, seen = byTeam(app);
             if (action < 12) app.run(`addPoint(${team})`);
             else if (action === 12) app.run(`useTimeout(${team})`);
@@ -221,7 +222,13 @@ test('each undo in a random match restores exactly the state before that action'
                 const legal = bench.find(p => app.run(`substitutionBlockReason(${team}, ${position - 1}, '${p}')`) === null);
                 if (legal) app.run(`makeSubstitution(${team}, ${position}, '${legal}', false)`);
             }
-            else app.run(`if ([1,5,6].includes(${position}) && state.team${team}LiberoIn === null) makeSubstitution(${team}, ${position}, state.team${team}Libero, true)`);
+            else if (action < 20) app.run(`if ([1,5,6].includes(${position}) && state.team${team}LiberoIn === null) makeSubstitution(${team}, ${position}, state.team${team}Libero, true)`);
+            else if (action === 20) app.run(`giveCard(${team}, { who: state.team${team}Players[${rand(12)}] }, '${'WPED'[rand(4)]}')`);
+            else if (action === 21) app.run(`giveDelay(${team})`);
+            else {
+                const [player] = app.run(`exceptionalSubs(${team}, ${position - 1})`);
+                if (player) { exceptional++; app.run(`makeSubstitution(${team}, ${position}, '${player}', false, true)`); }
+            }
             const changed = !isDeepStrictEqual({ ...byTeam(app), pointHistory: 0 }, { ...seen, pointHistory: 0 });
             assert.equal(app.state.pointHistory.length - steps, changed ? 1 : 0, `action ${action} on team ${team}`);
             if (changed) before.push(seen);
@@ -233,6 +240,7 @@ test('each undo in a random match restores exactly the state before that action'
             assert.deepEqual(byTeam(app), before.pop(), `round ${round}, step ${before.length}`);
         }
     }
+    assert.ok(exceptional > 5, `${exceptional} exceptional substitutions`);
 });
 
 test('undoing the set point after new lineups restores the finished set, and replaying ends it again', () => {
@@ -565,6 +573,253 @@ test('match statistics are right for a set worked out by hand', () => {
     assert.deepEqual(stat('longestRun'), { len: 5, team: 1, set: 1 });
     assert.deepEqual(stat('largestLead'), { lead: 3, team: 2, set: 1 });
     assert.equal(stat('leadChanges').total, 2);
+});
+
+// ── Cards, delays and exceptional substitutions (v4.34) ──
+const score = app => [app.state[`team${sideOf(app, 'Alpha')}Score`], app.state[`team${sideOf(app, 'Bravo')}Score`]];
+const card = (app, name, who, c) => app.run(`giveCard(${sideOf(app, name)}, ${JSON.stringify(typeof who === 'string' ? { who } : who)}, '${c}')`);
+const out = (app, name, player) => app.run(`outReason(${sideOf(app, name)}, '${player}')`);
+const kinds = app => plain(app.state.log).map(e => e.k);
+
+test('a red card on the serving team gives the other team the point, the serve and a rotation, in one undo', () => {
+    const app = startMatch();
+    point(app, 'Alpha');
+    const before = matchState(app);
+    card(app, 'Alpha', '3', 'P');
+    assert.deepEqual(score(app), [1, 1]);
+    assert.equal(server(app), 'Bravo');
+    assert.equal(app.state.team2Rotation[0], '22', 'Bravo rotated');
+    const [given, won] = plain(app.state.log).slice(-2);
+    assert.deepEqual([given.k, given.t, given.who, given.c, given.a, given.b], ['card', 'A', '3', 'P', 1, 0], 'the score before the point');
+    assert.deepEqual([won.k, won.t, won.pen], ['pt', 'B', 1]);
+    undo(app);
+    assert.deepEqual(matchState(app), before);
+    assert.equal(noticeText(app), 'Undone: Alpha card');
+});
+
+test('a red card on the receiving team gives the serving team a point and no rotation', () => {
+    const app = startMatch();
+    card(app, 'Bravo', { staff: 'C' }, 'P');
+    assert.deepEqual(score(app), [1, 0]);
+    assert.equal(server(app), 'Alpha');
+    assert.equal(app.state.team1Rotation[0], '1');
+    assert.equal(app.state.log.at(-2).staff, 'C');
+});
+
+test('a red card can win the set', () => {
+    const app = startMatch();
+    point(app, 'Alpha', 24);
+    card(app, 'Bravo', '21', 'P');
+    assert.equal(app.state.currentSet, 2);
+    assert.ok(shown(app, 'setBreakModal'));
+    undo(app);
+    assert.deepEqual([app.state.currentSet, ...score(app)], [1, 24, 0]);
+});
+
+test('the first delay of the match is a warning, every later one a point for the opponent (FIVB 16.2)', () => {
+    const app = startMatch();
+    const delay = name => app.run(`giveDelay(${sideOf(app, name)})`);
+    delay('Alpha');
+    assert.deepEqual(score(app), [0, 0]);
+    undo(app); delay('Alpha');
+    assert.equal(app.state.log.at(-1).c, 'W', 'the undone warning does not count');
+    delay('Alpha');
+    assert.deepEqual(score(app), [0, 1]);
+    delay('Bravo');
+    assert.deepEqual(score(app), [0, 1], 'each team has its own warning');
+    winSet(app, 'Bravo'); nextSet(app);
+    delay('Alpha');
+    assert.deepEqual(score(app), [0, 1], 'the warning still counts in the next set');
+    undo(app);
+    assert.equal(noticeText(app), 'Undone: Alpha delay sanction');
+});
+
+test('the next card grows with the person, and one yellow card warns the whole team (FIVB 21.1, 21.4.2)', () => {
+    const app = startMatch();
+    const next = (name, who) => app.run(`nextCard(${sideOf(app, name)}, ${JSON.stringify(who)})`);
+    assert.equal(next('Alpha', { who: '3' }), 'W');
+    card(app, 'Alpha', '3', 'W');
+    assert.equal(next('Alpha', { who: '3' }), 'P');
+    assert.equal(next('Alpha', { who: '4' }), 'P');
+    assert.equal(next('Bravo', { who: '3' }), 'W');
+    card(app, 'Alpha', { staff: 'C' }, 'P');
+    assert.equal(next('Alpha', { staff: 'C' }), 'E');
+    assert.equal(next('Alpha', { who: 'C' }), 'P', 'a player wearing C is not the coach');
+    assert.equal(next('Alpha', { staff: 'T' }), 'P');
+    card(app, 'Alpha', '3', 'E');
+    assert.equal(next('Alpha', { who: '3' }), 'D');
+    card(app, 'Alpha', '3', 'D');
+    assert.equal(next('Alpha', { who: '3' }), null);
+});
+
+test('an expelled player is out for the set and a disqualified player for the match', () => {
+    const app = startMatch();
+    card(app, 'Alpha', '7', 'E');
+    card(app, 'Alpha', '8', 'D');
+    assert.match(out(app, 'Alpha', '7'), /expelled/);
+    assert.equal(out(app, 'Bravo', '7'), null);
+    const lineup = () => plain(app.state.team1Rotation);
+    app.run("makeSubstitution(1, 1, '7', false)"); app.run("makeSubstitution(1, 1, '8', false)");
+    assert.deepEqual(lineup(), ALPHA.slice(0, 6));
+    winSet(app, 'Alpha'); nextSet(app);
+    assert.equal(out(app, 'Alpha', '7'), null);
+    assert.match(out(app, 'Alpha', '8'), /disqualified/);
+    undo(app);
+    assert.match(out(app, 'Alpha', '7'), /expelled/, 'back in the set of the expulsion');
+});
+
+test('sending off a player on court opens the substitution dialog for them', () => {
+    const app = startMatch();
+    card(app, 'Bravo', '29', 'E');
+    assert.ok(!shown(app, 'subModal'), 'on the bench');
+    card(app, 'Bravo', '23', 'E');
+    assert.ok(shown(app, 'subModal'));
+    assert.deepEqual(plain(app.run('[currentSubTeam, currentSubPosition]')), [2, 3]);
+    app.run("makeSubstitution(2, 3, '32', true)");
+    assert.equal(app.state.team2Rotation[2], '23', 'the libero cannot replace a player who must be substituted');
+    app.run("makeSubstitution(2, 3, '27', false)");
+    app.run("makeSubstitution(2, 3, '23', false)");
+    assert.equal(app.state.team2Rotation[2], '27', 'the expelled starter cannot return');
+});
+
+test('a player sent off while the libero covers them must be replaced when the libero leaves', () => {
+    const app = startMatch();
+    app.run("makeSubstitution(1, 5, '12', true)");
+    card(app, 'Alpha', '5', 'D');
+    assert.ok(!shown(app, 'subModal'));
+    point(app, 'Bravo'); point(app, 'Alpha'); // the libero reaches the front row
+    assert.equal(app.state.team1Rotation[3], '5');
+    assert.ok(shown(app, 'subModal'));
+});
+
+test('a sent-off player who is still on court brings the dialog back after each point, but not after the last one', () => {
+    const app = startMatch({ sets: 3 });
+    winSet(app, 'Alpha'); nextSet(app);
+    point(app, 'Alpha', 23);
+    card(app, 'Bravo', '23', 'E');
+    app.run('closeSubModal()');
+    app.state.rules.substitutionsPerSet = 0; // only an exceptional substitution is left
+    point(app, 'Alpha');
+    assert.ok(shown(app, 'subModal'));
+    app.run('closeSubModal()');
+    point(app, 'Alpha');
+    assert.equal(app.state.matchOver, true);
+    assert.ok(!shown(app, 'subModal'));
+});
+
+test('an exceptional substitution is offered only when no legal one is left (FIVB 15.7)', () => {
+    const app = startMatch({ settings: { substitutionsPerSet: 1 } });
+    const offered = index => plain(app.run(`exceptionalSubs(1, ${index})`));
+    assert.deepEqual(offered(0), []);
+    app.run("makeSubstitution(1, 1, '7', false, true)");
+    assert.equal(app.state.team1Rotation[0], '1', 'refused while a legal one exists');
+    app.run("makeSubstitution(1, 2, '7', false)");
+    app.run("makeSubstitution(1, 5, '12', true)");
+    assert.deepEqual(offered(0), ['2', '8', '9', '10', '11'], 'not the libero, nor the player the libero covers');
+    assert.deepEqual(offered(4), [], 'the libero is not substituted');
+    card(app, 'Alpha', '8', 'E');
+    assert.deepEqual(offered(0), ['2', '9', '10', '11']);
+});
+
+test('an exceptional substitution is free, final for the player who leaves, and undone in one step', () => {
+    const app = startMatch({ settings: { substitutionsPerSet: 1 } });
+    app.run("makeSubstitution(1, 1, '7', false)");
+    const before = matchState(app);
+    app.run("makeSubstitution(1, 1, '8', false, true)"); // 7 is injured, and the limit stops 1 from returning
+    assert.equal(app.state.team1Rotation[0], '8');
+    assert.equal(app.run('subEntriesUsed(1)'), 1);
+    assert.equal(app.state.log.at(-1).ex, 1);
+    assert.equal(app.state.team1Subs[0], undefined, 'nobody is waiting to return here');
+    assert.match(out(app, 'Alpha', '7'), /15\.7/);
+    undo(app);
+    assert.deepEqual(matchState(app), before);
+    app.run("makeSubstitution(1, 1, '8', false, true)");
+    winSet(app, 'Alpha'); nextSet(app);
+    assert.match(out(app, 'Alpha', '7'), /15\.7/, 'also in the next set');
+});
+
+test('no player is ever on court twice', () => {
+    const app = startMatch();
+    const sub = (position, player, exceptional) => app.run(`makeSubstitution(1, ${position}, '${player}', false, ${!!exceptional})`);
+    sub(1, '7');
+    sub(2, '8'); sub(2, '2');       // 2 has left and returned: nobody may legally replace them now
+    sub(2, '1', true);              // so 1, waiting to return for 7, comes on for the injured 2
+    assert.equal(app.state.team1Rotation[1], '1');
+    sub(1, '1');
+    app.run("makeSubstitution(1, 5, '12', true)");
+    sub(6, '5');                    // 5 is only off court because the libero covers them
+    assert.deepEqual(plain(app.state.team1Rotation), ['7', '1', '3', '4', '12', '6']);
+});
+
+test('a player the libero covers elsewhere cannot return for the substitute they left behind', () => {
+    const app = startMatch();
+    const sub = (position, player, exceptional) => app.run(`makeSubstitution(1, ${position}, '${player}', false, ${!!exceptional})`);
+    sub(1, '7');
+    sub(5, '8'); sub(5, '5'); sub(5, '1', true);
+    app.run("makeSubstitution(1, 5, '12', true)"); // the libero covers 1, who has an open pair with 7
+    sub(1, '1');
+    point(app, 'Bravo'); point(app, 'Alpha');
+    assert.equal(new Set(app.state.team1Rotation).size, 6);
+});
+
+test('a substitute who is hurt can be replaced when the only legal player is the starter who may be hurt too', () => {
+    const app = startMatch();
+    const offered = () => plain(app.run('exceptionalSubs(1, 0)'));
+    assert.deepEqual(offered(), [], 'five legal substitutes: no exception');
+    app.run("makeSubstitution(1, 1, '7', false)");
+    assert.deepEqual(offered(), ['8', '9', '10', '11'], 'not 1, who can return normally');
+    app.run("makeSubstitution(1, 1, '8', false, true)");
+    assert.equal(app.state.team1Rotation[0], '8');
+});
+
+test('the substitution dialog stays closed when only the libero is left on the bench', () => {
+    const app = startMatch();
+    app.state.team1Players = ['1', '2', '3', '4', '5', '6', '12'];
+    card(app, 'Alpha', '3', 'D');
+    app.run('closeSubModal()');
+    point(app, 'Alpha');
+    assert.ok(!shown(app, 'subModal'));
+});
+
+test('a sent-off libero is asked off the court even when the substitution limit is reached', () => {
+    const app = startMatch({ settings: { substitutionsPerSet: 0 } });
+    app.run("makeSubstitution(1, 5, '12', true)");
+    card(app, 'Alpha', '12', 'D');
+    app.run('closeSubModal()');
+    point(app, 'Alpha');
+    assert.ok(shown(app, 'subModal'));
+});
+
+test('an open match log lists a technical timeout at once', () => {
+    const app = startMatch({ settings: { technicalTimeouts: true } });
+    app.run("document.getElementById('eventLog')").open = true;
+    point(app, 'Alpha', 8);
+    assert.match(app.run("document.getElementById('eventList').innerHTML"), /^<li>.*Technical timeout/);
+});
+
+test('with fewer than six players left the lineup can still be filled, so the match is never stuck', () => {
+    const app = startMatch();
+    const free = () => ALPHA.slice(0, 11).filter(p => !app.run(`lineupBlockReason(1, '${p}')`));
+    assert.equal(free().length, 11);
+    for (const p of ['1', '2', '3', '4', '5']) card(app, 'Alpha', p, 'D');
+    assert.equal(free().length, 6);
+    card(app, 'Alpha', '6', 'D');
+    assert.equal(free().length, 11, 'the team is incomplete: the referee decides');
+});
+
+test('the match log reads as sentences, whichever side the teams are on', () => {
+    const app = startMatch();
+    point(app, 'Alpha');
+    app.run("makeSubstitution(1, 1, '7', false)");
+    card(app, 'Bravo', { staff: 'AC1' }, 'P');
+    app.run('swapTeams()');
+    assert.deepEqual(plain(app.run('state.log.map(eventText)')), [
+        'Starting lineups: Alpha 1, 2, 3, 4, 5, 6. Bravo 21, 22, 23, 24, 25, 26',
+        'Point Alpha',
+        'Alpha substitution: #7 in, #1 out',
+        'Red card (penalty): Bravo assistant coach 1',
+        'Point Alpha (penalty)'
+    ]);
 });
 
 // ── sw.js ──
