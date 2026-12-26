@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 
+## v4.36 — 2026-12-27
+
+A wrong number in a starting lineup can be corrected.
+
+### Added
+
+- **Fix the lineup.** Tap a player on court, then "Wrong number? Fix the lineup". It opens the lineups this set started with; put the right player in and save. The score, timeouts, cards and undo history stay, and the match sheet shows the corrected starter. Before, the only way was to record a substitution that never happened, or to abandon the match.
+
+### Changed
+
+- On the lineup screen, a position you clear stays selected, so replacing a player takes two taps instead of three.
+- The match score above the lineups is centred on wide screens.
+
+### Known limits
+
+- Only the set being played can be corrected.
+- The player you put in must not have come on or gone off in this set already, because the record would then contradict itself. The app names them and asks you to undo back to before that. That includes a substitution recorded to hide the mistake.
+- Not offered in the running set of a match that began before v4.33.
+
+### Internal
+
+- The correction renames players in the set's log and undo steps. 1,010 random matches corrected late ended equal to the same match entered right, at every undo step.
+
 ## v4.35 — 2026-12-27
 
 The match sheet: the third of three releases towards a printable match record.

@@ -219,6 +219,21 @@ step, so one undo takes back both; the point carries `pen` for the match sheet.
 - **`lineupBlockReason()` blocks nobody once fewer than six players may play:** the lineup screen has no
   way out except abandoning the match.
 
+### Correcting a starting lineup (v4.36)
+
+`openLineupFix()` (from `#subFixLineup` in the substitution dialog) opens `#rotationSetup` with `_fixingLineup`
+set; that screen's two buttons then save or cancel. `saveLineupFix()` renames players in place, for the running
+set only: its `lineup`, `sub` and `lib` log entries, and `state` plus every undo step of the set.
+
+- **It is a rename, not an action:** no undo step and no log entry of its own. This is the one place that edits
+  existing log entries, which is safe only because every undo step is renamed with them.
+- **A new per-team snapshot field that holds jersey numbers must be renamed there too.** The test compares a
+  corrected match with one entered right at every undo step, so it catches a field its script uses.
+- **It refuses to put in, or move, a player who already came on or went off in the set** (`lineupFixProblem()`): the
+  record would then say two different things, and choosing one would be a guess. A wrong starter who was replaced
+  since can be corrected. Cards stay with the number they were given to.
+- **`_fixingLineup` is never saved,** so a reload returns to the scoreboard with nothing changed.
+
 ### Match sheet (v4.35)
 
 `matchRecord()` turns a finished match into plain data keyed by `'A'`/`'B'`; `buildSheet(record)` works out

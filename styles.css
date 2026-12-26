@@ -935,7 +935,8 @@ textarea:focus-visible,
 
 /* #rotationSetupSetScore — gold pill */
 #rotationSetupSetScore {
-    display: inline-block;
+    width: fit-content;
+    margin-inline: auto;
     padding: var(--sp-1) var(--sp-4);
     border: 1px solid rgba(var(--gold-rgb), 0.4);
     border-radius: var(--r-pill);

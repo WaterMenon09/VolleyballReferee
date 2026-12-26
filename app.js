@@ -138,7 +138,7 @@ const TEAM_PLAYERS_MAX = 30;
 const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
 const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
 
-const APP_VERSION = 'v4.35';
+const APP_VERSION = 'v4.36';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -146,6 +146,14 @@ const APP_VERSION = 'v4.35';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v4.36',
+        date: 'Dec 27, 2026',
+        changes: [
+            'Entered a wrong number in the starting lineup? Tap a player on court, then "Wrong number? Fix the lineup". The score and everything else stay, and the match sheet shows the right starter.',
+            'On the lineup screen, replacing a player takes two taps instead of three.'
+        ]
+    },
     {
         version: 'v4.35',
         date: 'Dec 27, 2026',
@@ -1389,6 +1397,7 @@ function init() {
     document.getElementById('cancelSub').addEventListener('click', closeSubModal);
     // `?.` and `hidden` in the markup: see undoMatchPoint above.
     document.getElementById('subExceptional')?.addEventListener('click', () => showSubModal(currentSubTeam, currentSubPosition, true));
+    document.getElementById('subFixLineup')?.addEventListener('click', openLineupFix);
     document.getElementById('cardsBtn')?.addEventListener('click', openCardModal);
     document.getElementById('closeCard')?.addEventListener('click', closeCardModal);
     document.getElementById('cardDelay')?.addEventListener('click', () => confirmSanction(() => giveDelay(_cardTeam)));
@@ -2567,6 +2576,7 @@ function showSubModal(team, position, exceptional = false) {
         noteEl.classList.toggle('hidden', lines.length === 0);
     }
     document.getElementById('subExceptional')?.classList.toggle('hidden', exceptional || !spare.length);
+    document.getElementById('subFixLineup')?.classList.toggle('hidden', !setLineup());
 
     modal.classList.remove('hidden');
 }
@@ -4300,6 +4310,7 @@ function updatePrevRotationButtons() {
 // Why a player may not start this set, or null. With fewer than six left the team is incomplete
 // (FIVB 6.4.3): then nobody is blocked, so the match can still be recorded to its end.
 function lineupBlockReason(team, player) {
+    if (_fixingLineup) return null; // who did start, whatever happened to them since
     const [players, libero] = team === 1 ? [state.team1Players, state.team1Libero] : [state.team2Players, state.team2Libero];
     if (players.filter(p => p !== libero && !outReason(team, p)).length < 6) return null;
     return outReason(team, player);
@@ -4350,10 +4361,9 @@ function handlePositionClick(e) {
     const pos = parseInt(e.target.dataset.pos);
 
     const rotation = team === 1 ? rotationSetupState.team1Rotation : rotationSetupState.team2Rotation;
-    const wasFilled = rotation[pos] !== null;
     rotation[pos] = null;
-    rotationSetupState.selectedPosition = wasFilled ? null : pos;
-    rotationSetupState.selectedTeam = wasFilled ? null : team;
+    rotationSetupState.selectedPosition = pos;
+    rotationSetupState.selectedTeam = team;
     updateAvailablePlayers(team);
     updateRotationSetupDisplay();
     saveState();
@@ -4412,6 +4422,7 @@ function confirmRotationSetup() {
     if (team2Filled < 6) {
         errors.push(`${state.team2Name}: Please assign all 6 positions (${team2Filled}/6 filled)`);
     }
+    if (_fixingLineup && !errors.length) errors.push(...[1, 2].map(lineupFixProblem).filter(Boolean));
 
     const errorDiv = document.getElementById('rotationSetupError');
     if (errors.length > 0) {
@@ -4422,6 +4433,7 @@ function confirmRotationSetup() {
     }
 
     errorDiv.classList.add('hidden');
+    if (_fixingLineup) return saveLineupFix();
 
     state.team1Rotation = [
         rotationSetupState.team1Rotation[1],
@@ -4455,7 +4467,80 @@ function confirmRotationSetup() {
     updateDisplay();
 }
 
+// ── Correcting a lineup (v4.36) ──────────────────────────────────────────────────────────
+// A wrong number in a starting lineup is a mistake in the record, not a substitution. The lineup screen
+// opens on this set's lineups, and saving puts the right player in the wrong one's place everywhere in
+// the set: log, court, substitutions and every undo step. No undo step of its own: correct it again.
+let _fixingLineup = false;
+
+const setLineup = () => state.log.find(e => e.k === 'lineup' && e.set === state.currentSet);
+const lineupStart = team => setLineup()[state[`team${team}OriginalId`]];
+const lineupEntered = team => Object.values(rotationSetupState[`team${team}Rotation`]);
+
+function openLineupFix() {
+    closeSubModal();
+    showRotationSetup();
+    window.scrollTo(0, 0); // the explanation is at the top, and the score is too on the way back
+    _fixingLineup = true;
+    for (const team of [1, 2]) {
+        lineupStart(team).forEach((p, i) => { rotationSetupState[`team${team}Rotation`][i + 1] = p; });
+        updateAvailablePlayers(team);
+    }
+    updateRotationSetupDisplay();
+    document.querySelectorAll('.use-prev-rotation').forEach(btn => { btn.style.display = 'none'; });
+    document.querySelector('#rotationSetup h2').textContent = 'Fix Starting Lineups';
+    const note = document.getElementById('rotationSetupSetScore');
+    note.textContent = `Who started set ${state.currentSet}? The score and everything recorded since stay.`;
+    note.classList.remove('hidden');
+    document.getElementById('confirmRotation').textContent = 'Save Lineups';
+    document.getElementById('returnToSetupFromRotation').textContent = 'Cancel';
+}
+
+function closeLineupFix() {
+    _fixingLineup = false;
+    document.getElementById('rotationSetupError').classList.add('hidden');
+    document.getElementById('confirmRotation').textContent = 'Start Match';
+    document.getElementById('returnToSetupFromRotation').textContent = 'Return to Setup';
+    showScoreboard();
+    window.scrollTo(0, 0);
+    updateDisplay();
+}
+
+// Why this correction cannot be saved, or null. Someone who has already come on or gone off this set is
+// tied to a place by that record. Which of the two is wrong would be a guess, so it is refused.
+function lineupFixProblem(team) {
+    const id = state[`team${team}OriginalId`], start = lineupStart(team);
+    const used = state.log.filter(e => e.set === state.currentSet && e.t === id && e.in).flatMap(e => [e.in, e.out]);
+    const player = lineupEntered(team).find((p, i) => p !== start[i] && used.includes(p));
+    return player ? `${state[`team${team}Name`]}: #${player} has already come on or gone off in this set. Undo back to before that, then fix the lineup.` : null;
+}
+
+function saveLineupFix() {
+    let changed = false;
+    for (const team of [1, 2]) {
+        const id = state[`team${team}OriginalId`], start = lineupStart(team), entered = lineupEntered(team);
+        if (entered.every((p, i) => p === start[i])) continue;
+        changed = true;
+        const right = p => entered[start.indexOf(p)] ?? p;
+        for (const e of state.log) {
+            if (e.set !== state.currentSet) continue;
+            if (e.k === 'lineup') e[id] = [...entered];
+            else if (e.t === id && e.in) Object.assign(e, { in: right(e.in), out: right(e.out) }); // cards stay with their number
+        }
+        for (const step of [state, ...state.pointHistory.filter(s => s.currentSet === state.currentSet)]) {
+            step[`team${team}Rotation`] = step[`team${team}Rotation`].map(right);
+            for (let sub of Object.values(step[`team${team}Subs`])) for (; sub; sub = sub.under) sub.original = right(sub.original);
+            for (const pair of step[`team${team}SubPairs`]) Object.assign(pair, { starter: right(pair.starter), sub: right(pair.sub) });
+        }
+        state[`lastStartingRotation${team}`] = [...entered];
+    }
+    closeLineupFix();
+    if (changed) showNotice('Lineup corrected.');
+    askForSubstitute(); // the right player may have been sent off already
+}
+
 function returnToSetupFromRotation() {
+    if (_fixingLineup) return closeLineupFix();
     if (matchIsLive()) {
         // Mid-match (set 2+): abandoning here forfeits an in-progress match, so confirm first.
         showReturnToSetupModal();

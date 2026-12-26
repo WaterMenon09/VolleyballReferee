@@ -1,4 +1,4 @@
-const VERSION = 'v4.3.5';
+const VERSION = 'v4.3.6';
 const CACHE = `vbref-${VERSION}`;
 // Add every new app-shell asset here or it will not be available offline.
 const APP_SHELL = [
