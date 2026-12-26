@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import vm from 'node:vm';
+import { play, undo as undoRules, canUndo } from './rules.mjs';
 
 const SOURCE = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 
@@ -1354,6 +1355,149 @@ test('after 25:25 the set goes to the team that is two points ahead, on either s
         assert.equal(history(app)[0].winner, winner);
         assert.equal(sheet(app).sum[winner === app.run('matchRecord().teams.A.name') ? 'A' : 'B'].W, 2, 'the sheet agrees');
     }
+});
+
+// ── The scoring, against the rules written a second time (rules.mjs) ──
+// What the app says, by team and never by side, in the shape play() returns.
+function whatAppSays(app) {
+    const s = app.state, id = side => s[`team${side}OriginalId`] ?? null;
+    const byId = (one, two) => (id(1) === 'A' ? [one, two] : [two, one]);
+    const rallies = (set, points) => {
+        const logged = s.log.filter(e => e.k === 'pt' && e.set === set);
+        assert.deepEqual(points.map(p => [id(p.team), ...byId(p.team1Score, p.team2Score)].join(' ')),
+            logged.map(e => [e.t, e.a, e.b].join(' ')), 'the score log and the match log agree');
+        return logged.map(e => [e.t, e.sv, e.l, e.a, e.b].join(' '));
+    };
+    const team = side => ({
+        points: s[`team${side}Score`], sets: s[`team${side}Sets`], timeouts: s[`team${side}Timeouts`],
+        entries: app.run(`subEntriesUsed(${side})`), court: s[`team${side}Rotation`]
+    });
+    const [A, B] = byId(team(1), team(2));
+    return plain({
+        set: s.currentSet, left: id(1), serving: shown(app, 'firstServeModal') || shown(app, 'setBreakModal') ? null : id(s.serving),
+        winner: s.matchOver ? id(app.run('matchWinner()')) : null,
+        done: s.setHistory.map(h => {
+            const [a, b] = byId(h.team1Score, h.team2Score);
+            return { A: a, B: b, winner: id(h.winner), rallies: rallies(h.set, h.points) };
+        }),
+        rallies: s.matchOver ? [] : rallies(s.currentSet, s.currentSetPoints),
+        technical: s.techTimeoutsFired, A, B
+    });
+}
+
+// 30 matches keep the pull request check short. After a change to the scoring, run some thousands with other seeds.
+test('random matches follow the rules as written a second time from the rulebook', () => {
+    let x = 1;
+    const rand = n => (x = (x * 48271) % 2147483647) % n;
+    const pick = list => list[rand(list.length)];
+    const met = { lateLeft: 0, lateRight: 0, deciders: 0, undoneSets: 0, undoneMatches: 0, refused: 0, libero: 0 };
+
+    for (let match = 0; match < 30; match++) {
+        const [sets, points, decider] = pick([[5, 25, 15], [3, 25, 15], [5, 5, 4], [3, 6, 5], [5, 10, 7]]);
+        const lineups = rand(8) > 0, cap = pick([null, 6, 1]);
+        const rules = { sets, points, decider, timeouts: rand(4), substitutions: cap ?? Infinity,
+            technical: rand(2) === 1, libero: { A: '12', B: '32' } };
+        const six = names => {
+            const left = names.slice(0, 11);
+            return lineups ? Array.from({ length: 6 }, () => left.splice(rand(left.length), 1)[0]) : [];
+        };
+
+        const app = boot();
+        Object.assign(app.run('settings'), { regularSetPoints: points, finalSetPoints: decider, timeoutsPerSet: rules.timeouts,
+            substitutionsPerSet: cap, technicalTimeouts: rules.technical });
+        Object.assign(app.state, { team1Name: 'Alpha', team2Name: 'Bravo', team1Players: [...ALPHA], team2Players: [...BRAVO],
+            team1Libero: '12', team2Libero: '32', matchType: sets, setsToWin: Math.ceil(sets / 2), hasRotation: lineups });
+
+        let events = [], said = play(rules, events), undos = 0;
+        const side = team => (app.state.team1OriginalId === team ? 1 : 2);
+        const inApp = {
+            lineup: e => {
+                const later = app.state.setHistory.length > 0;
+                if (later) app.run('closeSetBreakModal()');
+                if (!lineups) return later || app.run('beginMatch()');
+                const setup = app.run('rotationSetupState');
+                setup.isNewSet = later;
+                for (const t of ['A', 'B']) e[t].forEach((p, i) => { setup[`team${side(t)}Rotation`][i + 1] = p; });
+                app.run('confirmRotationSetup()');
+            },
+            first: e => app.run(`chooseFirstServe(${side(e.team)})`),
+            serve: () => app.run('performServiceSwitch()'),
+            point: e => app.run(`addPoint(${side(e.team)})`),
+            penalty: e => app.run(`giveCard(${side(e.team)}, { staff: 'C' }, 'P')`),
+            delay: e => app.run(`giveDelay(${side(e.team)})`),
+            timeout: e => app.run(`useTimeout(${side(e.team)})`),
+            swap: () => app.run('swapTeams()'),
+            change: () => app.run('closeDeciderSwitchModal()'),
+            libero: e => app.run(`makeSubstitution(${side(e.team)}, ${e.position}, '${rules.libero[e.team]}', true)`),
+            sub: e => app.run(`makeSubstitution(${side(e.team)}, ${e.position}, '${e.player}', false)`)
+        };
+        const compare = last => {
+            const { started, tossDue, changeDue, state } = said;
+            assert.deepEqual({
+                match, last, steps: app.state.pointHistory.length, tossDue: shown(app, 'firstServeModal'),
+                changeDue: shown(app, 'deciderSwitchModal'), betweenSets: shown(app, 'setBreakModal'), ...whatAppSays(app)
+            }, {
+                match, last, steps: events.filter(e => canUndo([e])).length, tossDue, changeDue, betweenSets: !started, ...state
+            });
+        };
+        const act = e => {
+            const next = play(rules, [...events, e]);
+            inApp[e.what](e);
+            if (next.refused) met.refused++;
+            else { events.push(e); said = next; }
+            compare(e);
+        };
+        const takeBack = n => {
+            for (; n > 0 && canUndo(events); n--) {
+                const before = said.state.done.length;
+                events = undoRules(events);
+                said = play(rules, events);
+                app.run(shown(app, 'setBreakModal') ? 'undoFromSetBreak()' : 'undoLastAction()');
+                if (said.state.done.length < before) met.undoneSets++;
+                compare('undo');
+            }
+        };
+
+        for (;;) {
+            const team = pick(['A', 'B']), position = 1 + rand(6), a = said.state.A, b = said.state.B;
+            if (said.state.winner) {
+                if (undos++ > 1 || rand(3)) break;
+                met.undoneMatches++;
+                takeBack(1 + rand(30));
+            }
+            else if (!said.started && events.length && rand(5) === 0) takeBack(1 + rand(4));
+            else if (!said.started) act({ what: 'lineup', A: six(ALPHA), B: six(BRAVO) });
+            else if (said.tossDue) act({ what: 'first', team });
+            else if (said.changeDue) act({ what: 'change' });
+            else {
+                const roll = rand(60);
+                if (roll < 3) act({ what: 'timeout', team });
+                else if (roll < 5) act({ what: 'swap' });
+                else if (roll < 6) act({ what: 'serve' });
+                else if (roll < 7) act({ what: 'penalty', team });
+                else if (roll < 8) act({ what: 'delay', team });
+                else if (roll < 10) takeBack(1 + rand(rand(5) ? 3 : 80));
+                else if (roll < 16 && lineups) act({ what: 'sub', team, position, player: pick((team === 'A' ? ALPHA : BRAVO).slice(0, 11)) });
+                // The dialog never offers the libero as a substitute, and as a libero only in the back row and when not on court.
+                else if (roll < 20 && lineups && [1, 5, 6].includes(position) && !said.state[team].court.includes(rules.libero[team])) {
+                    act({ what: 'libero', team, position });
+                }
+                // Half of the points go to the team that is behind, so many sets go past the usual end.
+                else act({ what: 'point', team: a.points === b.points || rand(2) ? team : a.points < b.points ? 'A' : 'B' });
+            }
+        }
+
+        const { done, winner } = said.state;
+        const [entry, ...more] = history(app);
+        assert.deepEqual([entry.winner, more.length], [winner === 'A' ? 'Alpha' : 'Bravo', 0], `match ${match} is in the history once`);
+        met.deciders += done.length === sets;
+        done.forEach((set, i) => {
+            if (Math.min(set.A, set.B) < (i + 1 === sets ? decider : points)) return;
+            met[set.rallies.at(-1).split(' ')[2] === set.winner ? 'lateLeft' : 'lateRight']++;
+        });
+        met.libero += events.filter(e => e.what === 'libero').length;
+    }
+    for (const [what, n] of Object.entries(met)) assert.ok(n > 4, `${what} was met only ${n} times`);
 });
 
 // ── Ending a match early (v4.37, FIVB 6.4) ──
