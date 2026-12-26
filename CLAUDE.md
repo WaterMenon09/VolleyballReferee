@@ -122,7 +122,7 @@ Five views in `index.html`, toggled via the `hidden` class. **Never toggle one d
 4. `#scoreboard` — active game screen
 5. `#matchResult` — post-match result
 
-Thirteen modals in `index.html`: `#firstServeModal`, `#subModal`, `#cardModal`, `#timeoutModal` (`timeoutDuration`, default 30 s;
+Fourteen modals in `index.html`: `#firstServeModal`, `#endModal`, `#subModal`, `#cardModal`, `#timeoutModal` (`timeoutDuration`, default 30 s;
 technical timeouts reuse it at a fixed 60 s), `#setBreakModal` (`setBreakDuration`, default 3 min),
 `#returnToSetupModal`, `#deciderSwitchModal` (at `ceil(finalSetPoints / 2)` in the deciding set — 8
 by default), `#serveSwitchModal`, `#settingsModal`, `#feedbackModal` (Web3Forms), `#historyModal`, `#sheetModal`,
@@ -245,6 +245,21 @@ set only: its `lineup`, `sub` and `lib` log entries, and `state` plus every undo
   record would then say two different things, and choosing one would be a guess. A wrong starter who was replaced
   since can be corrected. Cards stay with the number they were given to.
 - **`_fixingLineup` is never saved,** so a reload returns to the scoreboard with nothing changed.
+
+### Ending a match early (v4.37)
+
+`endEarly(how, side, why)` ends the match from the scoreboard or the lineup screen; `earlySets()` works out the sets.
+`side` is the team at fault. `incomplete` (FIVB 6.4.3): it keeps its points and sets, the opponent gets what it still
+needs. `default` (6.4.1, 6.4.2): it loses every set to zero. `abandoned`: no winner.
+
+- **A match can have no winner, and a set can have `winner: null`.** Ask `matchWinner()` (0 = nobody), never
+  `team1Sets > team2Sets`: an abandoned match has a leader too.
+- **A set's score can be higher than its last point,** and a set given without play has `points: []`. Read what was
+  played from `points`, the result from the scores.
+- **How it ended is read from the log (`earlyEnd()`), with no flag of its own,** so undo and a reload are right.
+- **Its undo step holds `setHistory` and `currentSetPoints` whole,** the one exception to "stored as lengths": a default
+  replaces sets that were played. `currentSet` stays as it is, or undo would switch the sides.
+- **On the sheet a default keeps two truths:** the grid shows what was played, the results 0:25.
 
 ### Match sheet (v4.35)
 
@@ -372,14 +387,14 @@ document-level `keydown` listener in `init()` gives them Enter and Space. Player
 choices are real `<button>`s built in JS. A blocked substitute is `aria-disabled`, never `disabled`, so
 its reason stays reachable. **Markup new in a release runs with the previous `app.js` for one load**
 (network-first page, cache-first script): ship a new control `hidden` and reveal it where it is bound,
-as `#undoSetPoint`, `#undoMatchPoint`, `#cardsBtn`, `#eventLog` and `#subExceptional` do.
+as `#undoSetPoint`, `#undoMatchPoint`, `#cardsBtn`, `#eventLog`, `#subExceptional` and `#endEarly` do.
 
 ### Modal focus trap and dialog a11y (v4.24)
 
 (`stashModalInvoker()` skips `.app-notice` so focus never returns to the v4.31 toast. The toast is
 not a modal; it is not in the count.)
 
-All thirteen modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
+All fourteen modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
 each modal's `class` attribute** — `observeModalVisibility()`, registered in `init()` — **not** by
 setup/teardown calls inside their open/close functions.
 
@@ -423,7 +438,7 @@ leaves them running.
 - `role="dialog"` / `aria-modal="true"` / `aria-labelledby` live on **`.modal-content`** (the element
   that takes focus), not the `.modal` backdrop. The four backdrop-dismiss handlers compare
   `e.target === <wrapper>`, so the wrapper must keep its identity — do not move those attributes back.
-- In `index.html`, a grep for `role="dialog"` and for `aria-modal` must each return exactly **13**
+- In `index.html`, a grep for `role="dialog"` and for `aria-modal` must each return exactly **14**
   (the guides contain none; an unscoped repo grep also matches this file).
 
 ### In-app changelog (v4.22)

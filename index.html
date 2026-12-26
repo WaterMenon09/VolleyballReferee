@@ -602,6 +602,7 @@
             <div id="rotationSetupError" class="setup-error hidden"></div>
             <div class="controls">
                 <button id="returnToSetupFromRotation" class="btn btn-secondary">Return to Setup</button>
+                <button id="endEarlyFromRotation" class="btn btn-secondary hidden">End Match Early</button>
             </div>
             <button id="confirmRotation" class="btn btn-primary btn-xl">Start Match</button>
         </div>
@@ -702,6 +703,7 @@
             
             <div class="controls">
                 <button id="returnToSetup" class="btn btn-secondary">Return to Setup</button>
+                <button id="endEarly" class="btn btn-secondary hidden">End Match Early</button>
             </div>
         </div>
 
@@ -809,11 +811,35 @@
         <div class="modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="returnToSetupModalTitle">
             <div class="confirm-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg></div>
             <h2 id="returnToSetupModalTitle">Return to Setup?</h2>
-            <p class="confirm-subtitle">The current match will be cancelled.</p>
+            <p class="confirm-subtitle">This deletes the match and its sheet. To keep them, use End Match Early instead.</p>
             <div class="confirm-score-summary" id="returnToSetupScoreSummary"></div>
             <div class="confirm-buttons">
                 <button class="btn btn-secondary" id="cancelReturnToSetup">Cancel</button>
                 <button class="btn btn-danger" id="confirmReturnToSetup">Return to Setup</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="endModal" class="modal hidden">
+        <div class="modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="endModalTitle">
+            <h2 id="endModalTitle">End Match Early</h2>
+            <div class="card-types end-types" role="group" aria-label="What happened">
+                <button type="button" class="card-pick" data-end="incomplete"><span>A team can’t continue<small>Too few players. It keeps its points and sets.</small></span></button>
+                <button type="button" class="card-pick" data-end="default"><span>A team forfeits<small>It didn’t come or refuses to play. It loses every set to zero.</small></span></button>
+                <button type="button" class="card-pick" data-end="abandoned"><span>Match abandoned<small>A power cut, the weather or something else. Nobody wins.</small></span></button>
+            </div>
+            <div id="endWho" class="hidden">
+                <h3 class="settings-section">Which team?</h3>
+                <div class="card-teams" role="group" aria-label="Which team?">
+                    <button type="button" class="card-pick" data-end-team="1"></button>
+                    <button type="button" class="card-pick" data-end-team="2"></button>
+                </div>
+            </div>
+            <label class="feedback-label end-why">Reason, for the match sheet (optional) <input type="text" id="endWhy" maxlength="120" autocomplete="off"></label>
+            <p id="endNote" class="sub-rule-note" role="status"></p>
+            <div class="confirm-buttons">
+                <button class="btn btn-secondary" id="cancelEnd">Cancel</button>
+                <button class="btn btn-danger" id="confirmEnd" disabled>End Match</button>
             </div>
         </div>
     </div>
@@ -971,7 +997,7 @@
 
     <div id="appNotice" class="app-notice"><span id="appNoticeText"></span><button type="button" id="appNoticeUndo" class="app-notice-btn hidden">Undo</button><button type="button" id="appNoticeClose" class="app-notice-btn" aria-label="Dismiss">&times;</button></div>
     <div id="appLive" class="sr-only" role="status" aria-live="polite"></div>
-    <footer class="credits">v4.36 | Created by Menon Pranto</footer>
+    <footer class="credits">v4.37 | Created by Menon Pranto</footer>
 
     <script src="app.js"></script>
     <script>

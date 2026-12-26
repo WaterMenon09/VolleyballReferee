@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 
+## v4.37 — 2026-12-27
+
+A set won after 25:25 goes to the right team, and a match can end early with its result and match sheet kept.
+
+### Fixed
+
+- **A set won after 25:25 by the team on the right was given to the team on the left.** At 25:27 both teams have 25 points, and the app only checked that the scores were two apart, not who was ahead. The same happened after 15:15 in a deciding set, where it named the wrong winner of the match. It was there from the first version, and hit about 3 in 100 sets between even teams. Results already in Match History are not corrected: check the ones with a set like 25:27.
+- A match that ended before the phone had answered the request to stay awake kept the screen on.
+
+### Added
+
+- **End Match Early**, on the scoreboard and on the lineup screen, for the three ways a match stops before the last point:
+  - **A team can't continue** (FIVB 6.4.3, too few players). It keeps its points and sets, and the opponent gets what it still needs to win.
+  - **A team forfeits** (FIVB 6.4.1 and 6.4.2, it didn't come or refuses to play). It loses every set to zero.
+  - **Match abandoned.** Nobody wins, and the score stays as it was.
+- The dialog shows the final result before you confirm, and takes a reason for the sheet.
+- On the match sheet, points that were given are slashed and circled as in the scorer's manual, and the remarks say what happened, when, at what score and why.
+- **Resume Match** on the result takes it back in one tap. It removes the match from Match History again.
+
+### Changed
+
+- "Return to Setup" now says that it deletes the match and its sheet. Before, it was the only way to stop a match.
+
+### Known limits
+
+- On a phone held sideways the button is hidden, like "Return to Setup". Turn the phone upright.
+- It can't be opened during the set break. Continue to the next set first.
+- "Resume Match" works until the next match is started, and only on the same device.
+
 ## v4.36 — 2026-12-27
 
 A wrong number in a starting lineup can be corrected, and the app asks who serves first.

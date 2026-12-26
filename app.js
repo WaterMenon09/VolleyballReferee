@@ -138,7 +138,7 @@ const TEAM_PLAYERS_MAX = 30;
 const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
 const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
 
-const APP_VERSION = 'v4.36';
+const APP_VERSION = 'v4.37';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -146,6 +146,16 @@ const APP_VERSION = 'v4.36';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v4.37',
+        date: 'Dec 27, 2026',
+        changes: [
+            'End a match early and keep its result and match sheet. Use it when a team can’t continue, forfeits or never came, or when the match is abandoned.',
+            'Fixed: a set won after 25–25 by the team on the right was given to the team on the left. If a saved result has a set like 25–27, check who really won it.',
+            'The app works out the points and sets the other team is given, and shows the result before you confirm.',
+            'Ended it by mistake? Resume Match on the result brings everything back.'
+        ]
+    },
     {
         version: 'v4.36',
         date: 'Dec 27, 2026',
@@ -579,6 +589,7 @@ async function acquireWakeLock() {
     try {
         _wakeLock = await navigator.wakeLock.request('screen');
         _wakeLock.addEventListener('release', () => { _wakeLock = null; });
+        if (!matchIsLive()) releaseWakeLock(); // the match ended while this was pending
     } catch (_) {
         _wakeLock = null;
     } finally {
@@ -1427,7 +1438,12 @@ function init() {
     window.addEventListener('beforeprint', saveOpenField);
     document.querySelectorAll('[data-sheet-export]').forEach(btn => btn.addEventListener('click', () => exportSheet(btn.dataset.sheetExport)));
     document.getElementById('closeSheet')?.addEventListener('click', closeSheet);
-    ['cardsBtn', 'eventLog', 'matchSheet'].forEach(id => document.getElementById(id)?.classList.remove('hidden'));
+    ['endEarly', 'endEarlyFromRotation'].forEach(id => document.getElementById(id)?.addEventListener('click', openEndModal));
+    document.querySelectorAll('[data-end]').forEach(btn => btn.addEventListener('click', () => { _end.how = btn.dataset.end; renderEndModal(); }));
+    document.querySelectorAll('[data-end-team]').forEach(btn => btn.addEventListener('click', () => { _end.team = Number(btn.dataset.endTeam); renderEndModal(); }));
+    document.getElementById('cancelEnd')?.addEventListener('click', closeEndModal);
+    document.getElementById('confirmEnd')?.addEventListener('click', confirmEnd);
+    ['cardsBtn', 'eventLog', 'matchSheet', 'endEarly', 'endEarlyFromRotation'].forEach(id => document.getElementById(id)?.classList.remove('hidden'));
     document.getElementById('returnToSetup').addEventListener('click', showReturnToSetupModal);
     document.getElementById('cancelReturnToSetup').addEventListener('click', closeReturnToSetupModal);
     document.getElementById('confirmReturnToSetup').addEventListener('click', confirmReturnToSetup);
@@ -2772,6 +2788,7 @@ function showHistoryModal() {
             const dateStr = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
             const timeStr = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
             const setsHTML = (entry.setHistory || []).map(s => {
+                if (!s.winner) return `<span class="history-set-score">${s.team1Score}–${s.team2Score}</span>`;
                 const wc = s.winner === 1 ? (entry.team1Color || '#4a9eff') : (entry.team2Color || '#f5a623');
                 const wr = s.winner === 1 ? (entry.team1Rgb || '74,158,255') : (entry.team2Rgb || '245,166,35');
                 const ps = `background:rgba(${wr},0.18);color:${wc};border:1px solid rgba(${wr},0.3);`;
@@ -2780,7 +2797,7 @@ function showHistoryModal() {
             return `
                 <div class="history-entry">
                     <div class="history-entry-header">
-                        <span class="history-winner">${escapeHtml(entry.winner)}</span>
+                        <span class="history-winner">${escapeHtml(entry.winner ?? 'No winner')}${entry.early ? ` · ${entry.early === 'abandoned' ? 'abandoned' : 'by forfeit'}` : ''}</span>
                         <span class="history-date">${dateStr} · ${timeStr}</span>
                     </div>
                     <div class="history-teams">
@@ -2837,12 +2854,13 @@ function buildSheet(record) {
     const { regularSetPoints, finalSetPoints } = record.rules;
     if (regularSetPoints !== 25 || finalSetPoints !== 15) remarks.push(`Sets to ${regularSetPoints} points, deciding set to ${finalSetPoints}.`);
     if (record.partial) remarks.push('The app was updated during this match. Earlier actions are not on this sheet.');
-    else if (!record.log.some(e => e.k === 'lineup')) remarks.push('Kept without player lists.');
+    else if (record.log.some(e => e.k === 'pt') && !record.log.some(e => e.k === 'lineup')) remarks.push('Kept without player lists.');
 
     const sets = Array.from({ length: record.matchType }, (_, i) => buildSheetSet(record, i + 1, remarks, sanctions));
     const total = (team, key) => sets.reduce((n, s) => n + (s.played ? s[team][key] : 0), 0);
     const sum = Object.fromEntries(['A', 'B'].map(t => [t, Object.fromEntries(['T', 'S', 'W', 'P'].map(k => [k, total(t, k)]))]));
-    return { sets, sanctions, remarks, sum };
+    const winner = ['A', 'B'].find(t => sum[t].W > record.matchType / 2) ?? null; // null: abandoned
+    return { sets, sanctions, remarks, sum, winner };
 }
 
 function buildSheetSet(record, set, remarks, sanctions) {
@@ -2850,11 +2868,17 @@ function buildSheetSet(record, set, remarks, sanctions) {
     const points = events.filter(e => e.k === 'pt');
     const result = record.sets[set - 1];
     const other = team => (team === 'A' ? 'B' : 'A');
+    const end = earlyEnd(record.log), endsHere = end?.set === set;
+    // Play stopped here and nobody was given the rest.
+    const open = endsHere && (end.how === 'abandoned' || (end.how === 'default' && points.length > 0));
+    const forfeit = end?.how === 'default'; // the result is 0:25, but the grid shows what was played
+    const shown = !!result || events.some(e => e.k !== 'end');
     // The deciding set writes the team on the left at the court change twice.
-    const left = !result ? null : (events.find(e => e.k === 'sides') ?? points[0])?.l ?? 'A';
-    const total = { A: result?.a ?? 0, B: result?.b ?? 0 };
+    const left = !shown ? null : (events.find(e => e.k === 'sides') ?? points[0] ?? events[0])?.l ?? 'A';
+    const { a = 0, b = 0 } = (forfeit && points.at(-1)) || result || {};
+    const total = { A: a, B: b };
     // Without every point of the set nobody knows who served when.
-    const whole = points.length > 0 && points.length === total.A + total.B;
+    const whole = points.length > 0 && points.length === points.at(-1).a + points.at(-1).b;
 
     const section = team => ({ team, touts: [], pens: [], cols: Array.from({ length: 6 }, () => ({ no: null, out: false, subs: [], rounds: [] })) });
     // The team that starts the deciding set on the left is written twice: before and after the court change.
@@ -2894,6 +2918,13 @@ function buildSheetSet(record, set, remarks, sanctions) {
             sectionsOf(t).forEach(s => s.touts.push(ownScore(e, t)));
         } else if (e.k === 'sides') {
             change = pointsOf(e, left);
+        } else if (e.k === 'end') {
+            const team = t ?? 'A';
+            remarks.push(`Set ${set}, ${team} ${ownScore(e, team)}: ${{
+                incomplete: `declared incomplete, the points and sets needed to win go to ${other(team)} (FIVB 6.4.3)`,
+                default: 'in default, every set lost to zero (FIVB 6.4)',
+                abandoned: 'match abandoned, no winner'
+            }[e.how]}.${e.why ? ` Reason: ${e.why}` : ''}`);
         } else if (e.k === 'serve' && e.a + e.b) {
             remarks.push(`${at}: serve given to ${t} by the referee.`);
         } else if (e.k === 'card' || e.k === 'delay') {
@@ -2916,7 +2947,19 @@ function buildSheetSet(record, set, remarks, sanctions) {
         }
     }
 
-    if (whole) {
+    // Points given without play are struck and circled.
+    const given = end && set >= end.set;
+    if (given) {
+        for (const team of ['A', 'B']) {
+            for (let n = (endsHere ? pointsOf(end, team) : 0) + 1; n <= total[team]; n++) sectionsOf(team)[0].pens.push(n);
+        }
+    }
+    if (whole && endsHere && !open) { // the opponent wins as if by the next rally
+        if (last.t !== end.sv) box(last.t).v = pointsOf(last, last.t); // the serve was corrected
+        if (end.sv === end.t) turn[other(end.t)]++;
+        if (total[end.t]) box(end.t).v = total[end.t];
+    }
+    if (whole && !open) {
         // Each team's last points are circled: the winner's in the box of its server, or of the player
         // who would serve next; the loser's where they already are.
         const winner = total.A > total.B ? 'A' : 'B';
@@ -2933,11 +2976,15 @@ function buildSheetSet(record, set, remarks, sanctions) {
     });
 
     const count = (kind, team) => events.filter(e => e.k === kind && e.t === team && !e.ex).length;
-    const stats = team => ({ T: count('to', team), S: count('sub', team), W: total[team] > total[other(team)] ? 1 : 0, P: total[team] });
+    const scored = team => result?.[team.toLowerCase()] ?? 0;
+    const stats = team => ({
+        T: count('to', team), S: count('sub', team), P: scored(team),
+        W: scored(team) > scored(other(team)) && !(endsHere && end.how === 'abandoned') ? 1 : 0
+    });
     return {
-        set, played: !!result, decider: set === record.matchType, sections, change,
+        set, played: !!result, shown, open, unplayed: !!given && !points.length, decider: set === record.matchType, sections, change,
         serves: whole ? points[0].sv : null,
-        startedAt: result?.startedAt, endedAt: result?.endedAt,
+        startedAt: result?.startedAt ?? (whole ? points[0].at : null), endedAt: result?.endedAt ?? (whole ? points.at(-1).at : null),
         A: stats('A'), B: stats('B')
     };
 }
@@ -2945,7 +2992,7 @@ function buildSheetSet(record, set, remarks, sanctions) {
 // The sheet as HTML, laid out like the international one: a section for each team in each set, then
 // sanctions, results and signatures. Every value a referee typed goes through esc().
 function renderSheet(record) {
-    const { sets, sanctions, remarks, sum } = buildSheet(record);
+    const { sets, sanctions, remarks, sum, winner } = buildSheet(record);
     const esc = v => escapeHtml(v ?? '');
     const name = t => esc(record.teams[t]?.name);
     const ring = (v, on) => (on ? `<i class="ms-ring">${esc(v)}</i>` : esc(v));
@@ -2960,10 +3007,10 @@ function renderSheet(record) {
         return Array.from({ length: cols }, (_, c) => {
             const cells = Array.from({ length: rows }, (_, r) => c * rows + r + 1);
             const mark = (list, cls) => list.map(n => `<i class="${cls}${s.pens.includes(n) ? ' ms-ring' : ''}">${n}</i>`).join('');
-            if (!set.played) return `<div>${mark(cells, '')}</div>`;
+            if (!set.shown) return `<div>${mark(cells, '')}</div>`;
             const unused = list => (list.length
                 ? `<div class="ms-unused" style="flex-grow:${list.length}"><svg viewBox="0 0 10 10" preserveAspectRatio="none"><path d="M0 0H10L0 10H10Z"/></svg>${mark(list, '')}</div>` : '');
-            return `<div>${unused(cells.filter(n => n < s.from))}${mark(cells.filter(n => n >= s.from && n <= s.to), 'ms-cut')}${unused(cells.filter(n => n > s.to))}</div>`;
+            return `<div>${unused(cells.filter(n => n < s.from))}${mark(cells.filter(n => n >= s.from && n <= s.to), 'ms-cut')}${(set.open ? list => mark(list, '') : unused)(cells.filter(n => n > s.to))}</div>`;
         }).join('');
     };
 
@@ -3001,19 +3048,18 @@ function renderSheet(record) {
     }).join('');
 
     const played = sets.filter(s => s.played);
-    const durations = played.map(s => mins(s.startedAt, s.endedAt));
-    const setTime = durations.every(m => m !== null) ? durations.reduce((n, m) => n + m, 0) : null;
+    const durations = played.filter(s => !s.unplayed).map(s => mins(s.startedAt, s.endedAt));
+    const setTime = durations.length && durations.every(m => m !== null) ? durations.reduce((n, m) => n + m, 0) : null;
     const start = played[0]?.startedAt ?? record.startedAt; // the first serve, not the line-ups before it
-    const end = played.at(-1)?.endedAt;
+    const end = earlyEnd(record.log)?.at ?? played.at(-1)?.endedAt;
     const resultRow = (label, A, B) => row([A.T, A.S, A.W, A.P, label, B.P, B.W, B.S, B.T]);
-    const winner = sum.A.W > sum.B.W ? 'A' : 'B';
     const results = `<table class="ms-results"><thead>
         <tr><th colspan="4">${name('A')} ${ring('A', true)}</th><th>Set</th><th colspan="4">${ring('B', true)} ${name('B')}</th></tr>
         ${row(['T', 'S', 'W', 'P', '(minutes)', 'P', 'W', 'S', 'T'], 'th')}</thead><tbody>
         ${sets.map(s => (s.played ? resultRow(`${s.set} (${mins(s.startedAt, s.endedAt) ?? ''})`, s.A, s.B) : resultRow(s.set, {}, {}).replace(/undefined/g, ''))).join('')}
         ${resultRow(`Total (${setTime ?? ''})`, sum.A, sum.B)}
         <tr><td colspan="9">Start ${clock(start)} · End ${clock(end)} · Match ${mins(start, end) ?? ''} min</td></tr>
-        <tr><th colspan="9">Winner: ${name(winner)} ${Math.max(sum.A.W, sum.B.W)}:${Math.min(sum.A.W, sum.B.W)}</th></tr></tbody></table>`;
+        <tr><th colspan="9">${winner ? `Winner: ${name(winner)}` : 'No winner'} ${Math.max(sum.A.W, sum.B.W)}:${Math.min(sum.A.W, sum.B.W)}</th></tr></tbody></table>`;
 
     const roster = t => {
         const { players, captain, libero } = record.teams[t];
@@ -4035,7 +4081,7 @@ function shakeModal(contentEl) {
 // hide path for free and keeps this change additive rather than a refactor of match-flow code.
 
 const MODAL_IDS = ['firstServeModal', 'subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'deciderSwitchModal',
-    'returnToSetupModal', 'serveSwitchModal', 'historyModal', 'sheetModal', 'changelogModal',
+    'returnToSetupModal', 'endModal', 'serveSwitchModal', 'historyModal', 'sheetModal', 'changelogModal',
     'settingsModal', 'feedbackModal'];
 
 // Escape policy. Invokes the existing close FUNCTION, never the `hidden` class directly —
@@ -4058,6 +4104,7 @@ const MODAL_ESCAPE_CLOSERS = {
     cardModal: closeCardModal,
     timeoutModal: closeTimeoutModal,
     returnToSetupModal: closeReturnToSetupModal,
+    endModal: closeEndModal,
     serveSwitchModal: closeServeSwitchModal,
     historyModal: closeHistoryModal,
     sheetModal: closeSheet,
@@ -4519,12 +4566,14 @@ function openLineupFix() {
     note.classList.remove('hidden');
     document.getElementById('confirmRotation').textContent = 'Save Lineups';
     document.getElementById('returnToSetupFromRotation').textContent = 'Cancel';
+    document.getElementById('endEarlyFromRotation')?.classList.add('hidden');
 }
 
 function closeLineupFix() {
     _fixingLineup = false;
     document.getElementById('confirmRotation').textContent = 'Start Match';
     document.getElementById('returnToSetupFromRotation').textContent = 'Return to Setup';
+    document.getElementById('endEarlyFromRotation')?.classList.remove('hidden');
     showScoreboard();
     updateDisplay();
 }
@@ -4722,6 +4771,8 @@ function eventText(e, name = id => (id === state.team1OriginalId ? state.team1Na
         case 'lineup': return `Starting lineups: ${name('A')} ${e.A.join(', ')}. ${name('B')} ${e.B.join(', ')}`;
         case 'card': return `${CARD_NAMES[e.c]}: ${team} ${e.staff ? STAFF[e.staff] : `#${e.who}`}`;
         case 'delay': return `Delay ${e.c === 'W' ? 'warning' : 'penalty'}: ${team}`;
+        case 'end': return (e.how === 'abandoned' ? 'Match abandoned' : `${team} ${e.how === 'default' ? 'forfeits' : 'can’t continue'}`)
+            + (e.why ? `: ${e.why}` : '');
     }
 }
 
@@ -4738,7 +4789,7 @@ function renderEventLog() {
 // The match record. Teams are 'A'/'B' (their permanent OriginalId), never a side, so side swaps
 // need no remap. `l` is the team on the left court; `a`/`b` are the scores of teams A and B.
 // Kinds: first (who serves first), pt (sv = who served, pen = from a penalty), sub (ex = exceptional), lib, to, tto, serve,
-// lineup, sides (deciding-set switch), card, delay (see giveSanction).
+// lineup, sides (deciding-set switch), card, delay (see giveSanction), end (see endEarly).
 function logEvent(k, side, extra) {
     const aIsLeft = state.team1OriginalId === 'A';
     state.log.push({
@@ -4954,21 +5005,8 @@ function checkSetWin() {
             is_decider: state.currentSet === (state.matchType === 3 ? 3 : 5)
         });
 
-        if (state.team1Sets >= state.setsToWin || state.team2Sets >= state.setsToWin) {
-            saveMatchToHistory({
-                startedAt: state.matchStartedAt, // lets undo find this entry again
-                finishedAt: Date.now(),
-                team1Name: state.team1Name,
-                team2Name: state.team2Name,
-                team1Sets: state.team1Sets,
-                team2Sets: state.team2Sets,
-                winner: state.team1Sets > state.team2Sets ? state.team1Name : state.team2Name,
-                ...sideColors(),
-                setHistory: state.setHistory.map(s => ({ team1Score: s.team1Score, team2Score: s.team2Score, winner: s.winner })),
-                record: matchRecord()
-            });
-            updateHistoryButton();
-            endMatch();
+        if (matchWinner()) {
+            finishMatch();
         } else {
             state.currentSet++;
             state.team1Score = 0;
@@ -5004,6 +5042,109 @@ function checkSetWin() {
     }
 }
 
+// The side that has won the match, or 0: still being played, or abandoned.
+const matchWinner = () => [1, 2].find(side => state[`team${side}Sets`] >= state.setsToWin) ?? 0;
+
+function finishMatch() {
+    saveMatchToHistory({
+        startedAt: state.matchStartedAt, // lets undo find this entry again
+        finishedAt: Date.now(),
+        team1Name: state.team1Name,
+        team2Name: state.team2Name,
+        team1Sets: state.team1Sets,
+        team2Sets: state.team2Sets,
+        winner: state[`team${matchWinner()}Name`] ?? null,
+        early: earlyEnd()?.how,
+        ...sideColors(),
+        setHistory: state.setHistory.map(s => ({ team1Score: s.team1Score, team2Score: s.team2Score, winner: s.winner })),
+        record: matchRecord()
+    });
+    updateHistoryButton();
+    endMatch();
+}
+
+// ── Ending a match early (FIVB 6.4) — v4.37 ──────────────────────────────────────────────
+// Log kind: end { how, sv, why }, t = the team that cannot or will not play (null: abandoned).
+const earlyEnd = (log = state.log) => log.find(e => e.k === 'end');
+
+// The sets as they stand after ending now. `side`: the team at fault.
+// incomplete (6.4.3): it keeps its points and sets, the opponent gets what it still needs.
+// default (6.4.1, 6.4.2): it refuses to play or never came, and loses every set to zero.
+// abandoned: nobody wins. A set with points in it is listed with its score.
+function earlySets(how, side) {
+    const sets = how === 'default' ? [] : [...state.setHistory];
+    const live = { points: [...state.currentSetPoints], startedAt: state.currentSetStartedAt, endedAt: state.currentSetStartedAt && Date.now() };
+    if (how === 'abandoned') {
+        const { team1Score, team2Score } = state;
+        return live.points.length ? [...sets, { set: state.currentSet, team1Score, team2Score, winner: null, ...live }] : sets;
+    }
+    const winner = 3 - side, { regularSetPoints, finalSetPoints } = getRules();
+    while (sets.filter(s => s.winner === winner).length < state.setsToWin) {
+        const set = sets.length + 1, playing = how === 'incomplete' && set === state.currentSet;
+        const lost = playing ? state[`team${side}Score`] : 0;
+        sets.push({
+            set, winner, winnerOriginalId: state[`team${winner}OriginalId`],
+            [`team${side}Score`]: lost,
+            [`team${winner}Score`]: Math.max(set === state.matchType ? finalSetPoints : regularSetPoints, lost + MIN_LEAD),
+            ...(playing ? live : { points: [], startedAt: null, endedAt: null })
+        });
+    }
+    return sets;
+}
+
+function endEarly(how, side, why) {
+    if (state.matchOver) return;
+    if (!state.matchStarted) { // on the first lineup screen: a team that never came
+        beginMatch();
+        document.getElementById('firstServeModal')?.classList.add('hidden');
+    }
+    const sets = earlySets(how, side);
+    pushSnapshot();
+    // A default replaces the sets that were played, so this step keeps them whole.
+    Object.assign(state.pointHistory.at(-1), { setHistory: state.setHistory, currentSetPoints: state.currentSetPoints });
+    logEvent('end', side, { how, sv: state[`team${state.serving}OriginalId`], ...(why && { why }) });
+    state.setHistory = sets;
+    for (const team of [1, 2]) state[`team${team}Sets`] = sets.filter(s => s.winner === team).length;
+    finishMatch();
+    updateDisplay();
+}
+
+// The dialog: what happened, then which team. The picks live only while it is open.
+let _end = {};
+
+function openEndModal() {
+    _end = {};
+    document.getElementById('endWhy').value = '';
+    document.querySelectorAll('[data-end-team]').forEach(btn => { btn.textContent = state[`team${btn.dataset.endTeam}Name`]; });
+    renderEndModal();
+    document.getElementById('endModal').classList.remove('hidden');
+}
+
+function closeEndModal() {
+    document.getElementById('endModal').classList.add('hidden');
+}
+
+function renderEndModal() {
+    const { how, team } = _end, ready = how === 'abandoned' || !!(how && team);
+    document.querySelectorAll('[data-end]').forEach(btn => btn.setAttribute('aria-pressed', btn.dataset.end === how));
+    document.querySelectorAll('[data-end-team]').forEach(btn => btn.setAttribute('aria-pressed', btn.dataset.endTeam === String(team)));
+    document.getElementById('endWho').classList.toggle('hidden', !how || how === 'abandoned');
+    document.getElementById('confirmEnd').disabled = !ready;
+    let note = '';
+    if (ready && how === 'abandoned') note = 'No winner. The score stays as it is.';
+    else if (ready) {
+        const sets = earlySets(how, team), won = sets.filter(s => s.winner !== team).length;
+        note = `${state[`team${3 - team}Name`]} wins ${won}–${sets.length - won} (${sets.map(s => `${s[`team${3 - team}Score`]}–${s[`team${team}Score`]}`).join(', ')}).`;
+    }
+    document.getElementById('endNote').textContent = note;
+}
+
+function confirmEnd() {
+    const { how, team } = _end;
+    closeEndModal();
+    endEarly(how, how === 'abandoned' ? null : team, document.getElementById('endWhy').value.trim());
+}
+
 // Resolves the identity-mapped --team1-color/--team2-color (+ rgb) custom props into
 // side-mapped colors (team1 = current left/side1, team2 = current right/side2). Every colour
 // lookup by side goes through here.
@@ -5029,7 +5170,8 @@ function renderSetChart(set) {
     const svgH = dataH + tickZone;
     const allPts = [{ team1Score: 0, team2Score: 0 }, ...pts];
     const n = allPts.length - 1;
-    const maxScore = Math.max(set.team1Score, set.team2Score, 1);
+    const last = pts.at(-1); // not always the set's score: the rest can be given (see earlySets)
+    const maxScore = Math.max(last.team1Score, last.team2Score, 1);
 
     const { team1Color, team2Color, team1Rgb, team2Rgb } = sideColors();
 
@@ -5061,8 +5203,8 @@ function renderSetChart(set) {
     }
 
     const winnerOriginalId = set.winnerOriginalId || (set.winner === 1 ? 'A' : 'B');
-    const winLabel = winnerOriginalId === state.team1OriginalId ? state.team1Name : state.team2Name;
-    const winColor = winnerOriginalId === state.team1OriginalId ? team1Color : team2Color;
+    const winLabel = !set.winner ? 'Not finished' : winnerOriginalId === state.team1OriginalId ? state.team1Name : state.team2Name;
+    const winColor = !set.winner ? 'rgba(255,255,255,0.65)' : winnerOriginalId === state.team1OriginalId ? team1Color : team2Color;
 
     // v4.20 T4: two annotations only, sharing longestRunInSet() with the Match Story "Longest
     // Run" card so the chart and the card never disagree about what counts as a run. Y
@@ -5087,11 +5229,11 @@ function renderSetChart(set) {
     }
 
     const winnerIsTeam1 = winnerOriginalId === state.team1OriginalId;
-    const finalScore = winnerIsTeam1 ? set.team1Score : set.team2Score;
+    const finalScore = winnerIsTeam1 ? last.team1Score : last.team2Score;
     const finalX = toX(n);
     const finalY = Math.max(padY + 8, Number(toY(finalScore)) - 8);
     annotations += `<circle class="sc-final-marker" cx="${toX(n)}" cy="${toY(finalScore)}" r="4.5" fill="${winColor}"/>`;
-    annotations += `<text class="sc-final-label" x="${finalX - 8}" y="${finalY}" fill="${winColor}">${set.team1Score}&ndash;${set.team2Score}</text>`;
+    annotations += `<text class="sc-final-label" x="${finalX - 8}" y="${finalY}" fill="${winColor}">${last.team1Score}&ndash;${last.team2Score}</text>`;
 
     return `
         <div class="set-chart-wrap" style="--panel-i:${set.set - 1}">
@@ -5113,7 +5255,8 @@ function renderSetChart(set) {
 
 function endMatch({ fromRestore = false } = {}) {
     state.matchOver = true;
-    const winner = state.team1Sets > state.team2Sets ? state.team1Name : state.team2Name;
+    const winner = matchWinner();
+    const early = earlyEnd();
     const totalT1Pts = state.setHistory.reduce((a, s) => a + s.team1Score, 0);
     const totalT2Pts = state.setHistory.reduce((a, s) => a + s.team2Score, 0);
 
@@ -5126,7 +5269,8 @@ function endMatch({ fromRestore = false } = {}) {
             sets_played: state.setHistory.length,
             t1_sets: state.team1Sets,
             t2_sets: state.team2Sets,
-            winner_side: state.team1Sets > state.team2Sets ? 1 : 2,
+            winner_side: winner,
+            early_end: early?.how ?? 'no',
             total_points: totalT1Pts + totalT2Pts,
             went_to_decider: state.setHistory.length === (state.matchType === 3 ? 3 : 5),
             duration_sec: state.matchDurationSec != null ? state.matchDurationSec : null
@@ -5140,7 +5284,10 @@ function endMatch({ fromRestore = false } = {}) {
     // IS a view of it.
     showScreen('matchResult');
 
-    document.getElementById('winner').textContent = `${winner} Wins!`;
+    document.getElementById('winner').textContent = winner ? `${state[`team${winner}Name`]} Wins!` : 'No Winner';
+    document.querySelector('#matchResult h2').textContent = winner ? 'Match Complete' : 'Match Abandoned';
+    const undoBtn = document.getElementById('undoMatchPoint');
+    if (undoBtn) undoBtn.textContent = early ? 'Resume Match' : 'Undo Last Point';
 
     renderFinalScore(fromRestore);
 }
@@ -5149,7 +5296,7 @@ function endMatch({ fromRestore = false } = {}) {
 // Dots reuse sideColors() — the same identity->side resolution renderSetChart uses.
 function buildBoxScoreTable(team1Color, team2Color) {
     const sets = state.setHistory;
-    const t1Wins = state.team1Sets > state.team2Sets;
+    const winner = matchWinner();
 
     const headerCells = sets.map(s => `<th>S${s.set}</th>`).join('');
     const team1Cells = sets.map(s =>
@@ -5185,12 +5332,12 @@ function buildBoxScoreTable(team1Color, team2Color) {
                     <tr>
                         <td class="box-score-name"><span class="box-score-dot" style="background:${team1Color}"></span>${escapeHtml(state.team1Name)}</td>
                         ${team1Cells}
-                        <td class="box-score-sets-col ${t1Wins ? 'box-score-win' : 'box-score-lose'}">${state.team1Sets}</td>
+                        <td class="box-score-sets-col ${winner === 1 ? 'box-score-win' : 'box-score-lose'}">${state.team1Sets}</td>
                     </tr>
                     <tr>
                         <td class="box-score-name"><span class="box-score-dot" style="background:${team2Color}"></span>${escapeHtml(state.team2Name)}</td>
                         ${team2Cells}
-                        <td class="box-score-sets-col ${!t1Wins ? 'box-score-win' : 'box-score-lose'}">${state.team2Sets}</td>
+                        <td class="box-score-sets-col ${winner === 2 ? 'box-score-win' : 'box-score-lose'}">${state.team2Sets}</td>
                     </tr>
                 </tbody>${durationFoot}
             </table>
@@ -5254,6 +5401,9 @@ function longestRun(sets) {
 function biggestComeback(sets) {
     let best = { deficit: 0, set: 0, winner: 0 };
     sets.forEach(s => {
+        // Not a comeback: a set nobody won, or one whose last points were given (see earlySets).
+        const last = s.points?.at(-1);
+        if (!s.winner || last?.team1Score !== s.team1Score || last.team2Score !== s.team2Score) return;
         let maxDeficit = 0;
         (s.points || []).forEach(p => {
             const winnerScore = s.winner === 1 ? p.team1Score : p.team2Score;
@@ -5333,6 +5483,8 @@ function sideName(team) {
 // "0" — an empty-ish strip with 2 strong cards beats 7 weak ones.
 function buildMatchStoryCards() {
     const sets = state.setHistory;
+    const played = sets.filter(s => s.points?.length !== 0); // empty: a set given without play. Old saves have none at all.
+    if (!played.length) return [];
     const candidates = [];
 
     const durationLabel = formatMatchDuration(state.matchDurationSec);
@@ -5344,7 +5496,7 @@ function buildMatchStoryCards() {
     candidates.push({
         eyebrow: 'Total Rallies',
         value: String(totalRallies),
-        detail: `${sets.length} set${sets.length === 1 ? '' : 's'} played`
+        detail: `${played.length} set${played.length === 1 ? '' : 's'} played`
     });
 
     const run = longestRun(sets);
@@ -5436,20 +5588,26 @@ function renderMatchStoryStrip() {
 // fromRestore explicitly (not read from a global) since count-up animation (T2) is gated on it.
 function renderFinalScore(fromRestore) {
     const { team1Color, team2Color } = sideColors();
-    const t1Wins = state.team1Sets > state.team2Sets;
+    const winner = matchWinner();
+    const early = earlyEnd();
     // Count-up only on a live match end; restore and reduced-motion render final values instantly.
     const skipCountUp = fromRestore || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    let scoreHTML = `
+    let scoreHTML = '';
+    if (early) {
+        const [left, right] = state.team1OriginalId === 'A' ? [early.a, early.b] : [early.b, early.a];
+        scoreHTML += `<p class="end-note">Set ${early.set}, ${left}–${right} · ${escapeHtml(eventText(early))}</p>`;
+    }
+    scoreHTML += `
         <div class="ft-scoreline">
             <div class="ft-team">
                 <span class="ft-dot" style="background:${team1Color}"></span>
                 <span class="ft-name">${escapeHtml(state.team1Name)}</span>
             </div>
             <div class="ft-sets">
-                <span id="ftDigit1" class="ft-digit ${t1Wins ? 'ft-digit-win' : ''}">${skipCountUp ? state.team1Sets : 0}</span>
+                <span id="ftDigit1" class="ft-digit ${winner === 1 ? 'ft-digit-win' : ''}">${skipCountUp ? state.team1Sets : 0}</span>
                 <span class="ft-sep">&mdash;</span>
-                <span id="ftDigit2" class="ft-digit ${!t1Wins ? 'ft-digit-win' : ''}">${skipCountUp ? state.team2Sets : 0}</span>
+                <span id="ftDigit2" class="ft-digit ${winner === 2 ? 'ft-digit-win' : ''}">${skipCountUp ? state.team2Sets : 0}</span>
             </div>
             <div class="ft-team">
                 <span class="ft-dot" style="background:${team2Color}"></span>
@@ -5482,7 +5640,8 @@ function renderFinalScore(fromRestore) {
 }
 
 function buildResultSummary() {
-    const t1Won = state.team1Sets > state.team2Sets;
+    const early = earlyEnd()?.how;
+    const t1Won = state.team1Sets >= state.team2Sets;
     const winner = t1Won ? state.team1Name : state.team2Name;
     const loser  = t1Won ? state.team2Name : state.team1Name;
     const setsW  = Math.max(state.team1Sets, state.team2Sets);
@@ -5490,7 +5649,9 @@ function buildResultSummary() {
     const sets = state.setHistory.map(s =>
         t1Won ? `${s.team1Score}-${s.team2Score}` : `${s.team2Score}-${s.team1Score}`).join(', ');
     const url = location.origin + location.pathname;
-    return `🏐 ${winner} def. ${loser} ${setsW}-${setsL} (${sets})\nScored with SpikeSheet — ${url}`;
+    const result = early === 'abandoned' ? `${winner} ${setsW}-${setsL} ${loser}, abandoned`
+        : `${winner} def. ${loser} ${setsW}-${setsL}${early ? ' by forfeit' : ''}`;
+    return `🏐 ${result}${sets && ` (${sets})`}\nScored with SpikeSheet — ${url}`;
 }
 
 async function shareResult() {
@@ -5571,17 +5732,20 @@ function undoLastAction() {
         state.matchDurationSec = null;
         const history = loadMatchHistory();
         // An entry written before v4.33 has no startedAt.
-        if (history[0] && history[0].startedAt === (undone.t ? state.matchStartedAt : undefined)) {
+        if (history[0] && history[0].startedAt === (undone.at ? state.matchStartedAt : undefined)) {
             writeHistory(history.slice(1));
             updateHistoryButton();
         }
         acquireWakeLock();
     }
 
-    showScoreboard();
+    if (state.hasRotation && !state.team1Rotation.length) { // it was ended on the lineup screen
+        _restoredRotationSetup = { ...rotationSetupState, isNewSet: true };
+        showNewSetRotationSetup();
+    } else showScoreboard();
     // Always said: side swaps and lineups have no step, so the step undone may not be the last thing done.
     const team = undone.t === state.team1OriginalId ? state.team1Name : state.team2Name;
-    showNotice(`Undone: ${undone.t && undone.k !== 'serve' ? team + ' ' : ''}${UNDO_LABELS[undone.k]}`);
+    showNotice(undone.k === 'end' ? 'Match resumed.' : `Undone: ${undone.t && undone.k !== 'serve' ? team + ' ' : ''}${UNDO_LABELS[undone.k]}`);
     _saveWarned = false; // the notice above may have replaced the warning: if this save fails too, say it again
     updateDisplay();
 }
