@@ -139,7 +139,7 @@
             {
               "@type": "Question",
               "name": "Does this replace the official scoresheet?",
-              "acceptedAnswer": { "@type": "Answer", "text": "No. Treat it as a tracker and a second pair of eyes, not certified paperwork. For a sanctioned match the official sheet is still the official sheet." }
+              "acceptedAnswer": { "@type": "Answer", "text": "No. You can print a match sheet laid out like the international one, but it is your own record, not certified paperwork. For a sanctioned match the official sheet is still the official sheet." }
             }
           ]
         }
@@ -247,9 +247,9 @@
                 mid-set and undo still knows which side did what.</p>
             </li>
             <li class="home-card reveal">
-              <h3>A full-time graphic at the end</h3>
-              <p>Set-by-set box score, a point-by-point chart, and the story of the match —
-                longest run, biggest comeback, how often the lead changed.</p>
+              <h3>A match sheet you can print</h3>
+              <p>Every serve, substitution, timeout and card, laid out like the international
+                scoresheet. Print it, save it as a PDF, or export the match.</p>
             </li>
           </ul>
         </div>
@@ -354,8 +354,9 @@
             </details>
             <details class="home-faq-item">
               <summary>Does this replace the official scoresheet?</summary>
-              <p>No. Treat it as a tracker and a second pair of eyes, not certified paperwork. For
-                a sanctioned match the official sheet is still the official sheet.</p>
+              <p>No. You can print a match sheet laid out like the international one, but it is your
+                own record, not certified paperwork. For a sanctioned match the official sheet is
+                still the official sheet.</p>
             </details>
           </div>
         </div>
@@ -713,6 +714,7 @@
             <div id="finalScore" class="final-score"></div>
             <div class="result-actions">
                 <button id="shareResult" class="btn btn-secondary btn-xl">Share Result</button>
+                <button id="matchSheet" class="btn btn-secondary btn-xl hidden">Match Sheet</button>
                 <button id="undoMatchPoint" class="btn btn-secondary btn-xl hidden">Undo Last Point</button>
                 <button id="playAgain" class="btn btn-primary btn-xl">Play Again</button>
             </div>
@@ -837,6 +839,26 @@
         </div>
     </div>
 
+    <div id="sheetModal" class="modal hidden">
+        <div class="modal-content sheet-modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="sheetModalTitle">
+            <h2 id="sheetModalTitle">Match Sheet</h2>
+            <div class="sheet-scroll" tabindex="0" role="region" aria-labelledby="sheetModalTitle">
+                <div class="sheet-fields">
+                    <label class="feedback-label">Competition <input type="text" data-sheet-info="competition" autocomplete="off"></label>
+                    <label class="feedback-label">Place <input type="text" data-sheet-info="place" autocomplete="off"></label>
+                    <label class="feedback-label">Match number <input type="text" data-sheet-info="number" autocomplete="off"></label>
+                </div>
+                <div id="sheetPage" class="sheet-page"></div>
+            </div>
+            <div class="confirm-buttons">
+                <button type="button" class="btn btn-primary" id="printSheet">Print</button>
+                <button type="button" class="btn btn-secondary" data-sheet-export="csv">CSV</button>
+                <button type="button" class="btn btn-secondary" data-sheet-export="json">JSON</button>
+                <button type="button" class="btn btn-secondary" id="closeSheet">Close</button>
+            </div>
+        </div>
+    </div>
+
     <div id="changelogModal" class="modal hidden">
         <div class="modal-content changelog-modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
             <h2 id="changelogModalTitle">What's New</h2>
@@ -937,7 +959,7 @@
 
     <div id="appNotice" class="app-notice"><span id="appNoticeText"></span><button type="button" id="appNoticeUndo" class="app-notice-btn hidden">Undo</button><button type="button" id="appNoticeClose" class="app-notice-btn" aria-label="Dismiss">&times;</button></div>
     <div id="appLive" class="sr-only" role="status" aria-live="polite"></div>
-    <footer class="credits">v4.34 | Created by Menon Pranto</footer>
+    <footer class="credits">v4.35 | Created by Menon Pranto</footer>
 
     <script src="app.js"></script>
     <script>

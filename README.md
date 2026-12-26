@@ -65,6 +65,9 @@ goes straight back to it — the homepage never gets in the way of a live game.
 
 - **Final summary** - Set scores with total points across all sets
 - **Lead-margin charts** - Per-set score progression chart for both teams; trailing team dimmed at each segment
+- **Match sheet** - Print the match on one A4 page, laid out like the international scoresheet, or save it as a PDF; not an official FIVB form
+- **Export** - Every action of the match as CSV or JSON
+- **Match history** - The last 50 results, with the match sheets of the newest 20
 - **Match control** - Return to setup at any time during the match
 
 ### Additional Features

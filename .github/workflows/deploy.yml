@@ -92,7 +92,7 @@ jobs:
       #     appended after the block false-PASSES while the invariant is actually broken.
       - name: Verify minified output
         run: |
-          for f in app.js:130000 styles.css:95000; do
+          for f in app.js:160000 styles.css:95000; do
             n="${f%:*}"; max="${f#*:}"; got=$(wc -c < "$n")
             [ "$got" -lt "$max" ] || { echo "::error::$n looks unminified: $got bytes (expected < $max)"; exit 1; }
           done

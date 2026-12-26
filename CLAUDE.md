@@ -41,7 +41,7 @@ cost the vanilla-JS, no-build-step decision exists to avoid.
   `~/.npm` — **never `npm install` in the repo root**: the deploy ships `path: '.'`, so
   `node_modules/` would be published. Rationale: the comment above `Minify deployed assets`.
 - **`Verify minified output` is a release gate** (size, globals, rule order; rationale in the
-  comment above that step). Minified `app.js` must stay < 130,000 B and `styles.css` < 95,000 B;
+  comment above that step). Minified `app.js` must stay < 160,000 B and `styles.css` < 95,000 B;
   guide CSS lives in `styles.css` and spends that budget, so on "looks unminified" after real
   growth, raise the ceiling deliberately. `index.html`'s stale-cache net probes
   `window.showScreen`/`window.startMatch` by name — never rename them.
@@ -122,10 +122,10 @@ Five views in `index.html`, toggled via the `hidden` class. **Never toggle one d
 4. `#scoreboard` — active game screen
 5. `#matchResult` — post-match result
 
-Eleven modals in `index.html`: `#subModal`, `#cardModal`, `#timeoutModal` (`timeoutDuration`, default 30 s;
+Twelve modals in `index.html`: `#subModal`, `#cardModal`, `#timeoutModal` (`timeoutDuration`, default 30 s;
 technical timeouts reuse it at a fixed 60 s), `#setBreakModal` (`setBreakDuration`, default 3 min),
 `#returnToSetupModal`, `#deciderSwitchModal` (at `ceil(finalSetPoints / 2)` in the deciding set — 8
-by default), `#serveSwitchModal`, `#settingsModal`, `#feedbackModal` (Web3Forms), `#historyModal`,
+by default), `#serveSwitchModal`, `#settingsModal`, `#feedbackModal` (Web3Forms), `#historyModal`, `#sheetModal`,
 `#changelogModal`.
 
 ### State management
@@ -218,6 +218,35 @@ step, so one undo takes back both; the point carries `pen` for the match sheet.
   every point.
 - **`lineupBlockReason()` blocks nobody once fewer than six players may play:** the lineup screen has no
   way out except abandoning the match.
+
+### Match sheet (v4.35)
+
+`matchRecord()` turns a finished match into plain data keyed by `'A'`/`'B'`; `buildSheet(record)` works out
+what a scorer would have written; `renderSheet(record)` lays it out. Match History stores the record, so
+**everything after `matchRecord()` reads the record only, never `state`** — `eventText()` takes a `name`
+function for that reason.
+
+- **The rules are the scorer's manual's.** Column I–VI is the player who started in position 1–6; `turn[team]`
+  counts rotations, so a team's box is column `turn % 6`, round `floor(turn / 6)`. The receiving team's first
+  box holds an X. A box gets the score when its team loses the serve, and the last one is circled. The
+  expected sheet in `tests/core.test.mjs` was worked out by hand; change that test only with the manual open.
+- **The deciding set has three sections:** the team on the left at the court change is written again after it,
+  with its earlier line-up, substitutions and timeouts copied across. A serve that goes on through the change
+  is not ticked a second time.
+- **Service boxes need every point of the set.** If the log has fewer points than the score (a match begun
+  before v4.33), they stay blank rather than guess.
+- **Only the newest `HISTORY_RECORDS` (20) entries keep a `record`** (15,000–25,000 characters each).
+  `writeHistory()` drops the oldest records first when storage is full; every history write goes through it.
+- **`format: 1` in the record** is the export's version. Bump it if the shape changes, and keep reading 1.
+- **`.ms` is paper:** fixed 1077 px (A4 sideways less 6 mm margins), black on white, raw colours on purpose.
+  Marks are borders and SVG, because browsers leave backgrounds out of prints. Printing works by hiding
+  everything else with `body:has(#sheetModal:not(.hidden))`; check a print with a PDF, not on screen.
+- **`@page` sits in `renderSheet()`'s HTML, never in `styles.css`,** where it turned every page of the site
+  sideways, guides included. `closeSheet()` empties `#sheetPage` to take it away again.
+- **One page is a promise.** `drawSheet()` shrinks a tall sheet with `zoom`, so it must run while the dialog is
+  visible. `.sheet-page` keeps the full width in print, or Safari scales the smaller sheet back up.
+- **It must never pass for certified paperwork:** no FIVB name or logo, and the footer says so. Keep the FAQ
+  answer's "No".
 
 ### Rotation array layout
 
@@ -317,9 +346,9 @@ as `#undoSetPoint`, `#undoMatchPoint`, `#cardsBtn`, `#eventLog` and `#subExcepti
 ### Modal focus trap and dialog a11y (v4.24)
 
 (`stashModalInvoker()` skips `.app-notice` so focus never returns to the v4.31 toast. The toast is
-not a modal; the count stays 11.)
+not a modal; the count stays 12.)
 
-All eleven modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
+All twelve modals share one focus-trap mechanism in `app.js`. It is driven by a **`MutationObserver` on
 each modal's `class` attribute** — `observeModalVisibility()`, registered in `init()` — **not** by
 setup/teardown calls inside their open/close functions.
 
@@ -362,7 +391,7 @@ leaves them running.
 - `role="dialog"` / `aria-modal="true"` / `aria-labelledby` live on **`.modal-content`** (the element
   that takes focus), not the `.modal` backdrop. The four backdrop-dismiss handlers compare
   `e.target === <wrapper>`, so the wrapper must keep its identity — do not move those attributes back.
-- In `index.html`, a grep for `role="dialog"` and for `aria-modal` must each return exactly **11**
+- In `index.html`, a grep for `role="dialog"` and for `aria-modal` must each return exactly **12**
   (the guides contain none; an unscoped repo grep also matches this file).
 
 ### In-app changelog (v4.22)

@@ -53,7 +53,8 @@ const state = {
     // v4.33: every match action, in order (see logEvent). `partial` marks a match that started
     // on an older version, so its log has no beginning.
     log: [],
-    partial: false
+    partial: false,
+    sheetInfo: { competition: '', place: '', number: '' } // typed on the match sheet (v4.35)
 };
 
 const rotationSetupState = {
@@ -124,6 +125,7 @@ const STORAGE_KEY = 'vb-match-state';
 const STORAGE_SCHEMA = 5;
 const HISTORY_KEY = 'vb-match-history';
 const HISTORY_MAX = 50;
+const HISTORY_RECORDS = 20;  // the newest matches that keep their sheet, about 25,000 characters each
 
 // v4.31 saved teams, rule presets and share links. The caps bound storage and link size.
 const SAVED_TEAMS_KEY = 'vb-saved-teams';
@@ -136,7 +138,7 @@ const TEAM_PLAYERS_MAX = 30;
 const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
 const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
 
-const APP_VERSION = 'v4.34';
+const APP_VERSION = 'v4.35';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -144,6 +146,16 @@ const APP_VERSION = 'v4.34';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v4.35',
+        date: 'Dec 27, 2026',
+        changes: [
+            'Print a match sheet when the match ends. It is laid out like the international scoresheet: service rounds, substitutions, timeouts, cards and results on one page. Your browser can also save it as a PDF.',
+            'Add the competition, place and match number, and leave the signatures for pen.',
+            'Open the sheet of an older match from Match History. The newest 20 matches keep theirs.',
+            'Export a match as CSV for a spreadsheet, or as JSON.'
+        ]
+    },
     {
         version: 'v4.34',
         date: 'Dec 26, 2026',
@@ -975,12 +987,24 @@ function clearState() {
 }
 
 function saveMatchToHistory(matchData) {
-    try {
-        const history = loadMatchHistory();
-        history.unshift(matchData);
-        if (history.length > HISTORY_MAX) history.length = HISTORY_MAX;
-        localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-    } catch (_) {}
+    if (!writeHistory([matchData, ...loadMatchHistory()].slice(0, HISTORY_MAX))) {
+        showNotice('This match can’t be kept in Match History: storage full or blocked. Export its sheet now.');
+    }
+}
+
+// When storage is full, the oldest match sheets go first; the results stay.
+function writeHistory(history) {
+    history.slice(HISTORY_RECORDS).forEach(entry => { delete entry.record; });
+    for (;;) {
+        try {
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+            return true;
+        } catch (_) {
+            const oldest = history.filter(entry => entry.record).pop();
+            if (!oldest) return false;
+            delete oldest.record;
+        }
+    }
 }
 
 function loadMatchHistory() {
@@ -1376,7 +1400,19 @@ function init() {
     document.querySelectorAll('[data-card-team]').forEach(btn => btn.addEventListener('click', () => pickCardTeam(Number(btn.dataset.cardTeam))));
     document.querySelectorAll('[data-card]').forEach(btn => btn.addEventListener('click', () => confirmSanction(() => giveCard(_cardTeam, _cardPerson, btn.dataset.card))));
     document.getElementById('eventLog')?.addEventListener('toggle', renderEventLog);
-    ['cardsBtn', 'eventLog'].forEach(id => document.getElementById(id)?.classList.remove('hidden'));
+    document.getElementById('matchSheet')?.addEventListener('click', () => openSheet(matchRecord()));
+    document.getElementById('historyList').addEventListener('click', e => {
+        const index = e.target.closest('[data-sheet]')?.dataset.sheet;
+        if (!index) return;
+        closeHistoryModal();
+        openSheet(loadMatchHistory()[index].record);
+    });
+    document.querySelectorAll('[data-sheet-info]').forEach(input => input.addEventListener('change', () => saveSheetInfo(input.dataset.sheetInfo, input.value)));
+    document.getElementById('printSheet')?.addEventListener('click', printSheet);
+    window.addEventListener('beforeprint', saveOpenField);
+    document.querySelectorAll('[data-sheet-export]').forEach(btn => btn.addEventListener('click', () => exportSheet(btn.dataset.sheetExport)));
+    document.getElementById('closeSheet')?.addEventListener('click', closeSheet);
+    ['cardsBtn', 'eventLog', 'matchSheet'].forEach(id => document.getElementById(id)?.classList.remove('hidden'));
     document.getElementById('returnToSetup').addEventListener('click', showReturnToSetupModal);
     document.getElementById('cancelReturnToSetup').addEventListener('click', closeReturnToSetupModal);
     document.getElementById('confirmReturnToSetup').addEventListener('click', confirmReturnToSetup);
@@ -2695,7 +2731,8 @@ function showHistoryModal() {
     if (history.length === 0) {
         listEl.innerHTML = '<p class="history-empty">No completed matches yet.</p>';
     } else {
-        listEl.innerHTML = history.map(entry => {
+        const hasSheet = document.getElementById('sheetModal'); // not in a page older than this script
+        listEl.innerHTML = history.map((entry, i) => {
             const date = new Date(entry.finishedAt);
             const dateStr = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
             const timeStr = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -2717,6 +2754,7 @@ function showHistoryModal() {
                         <span class="history-team-name">${escapeHtml(entry.team2Name)}</span>
                     </div>
                     <div class="history-set-scores">${setsHTML}</div>
+                    ${entry.record && hasSheet ? `<button type="button" class="btn btn-secondary btn-sm" data-sheet="${i}" aria-label="Match sheet, ${escapeHtml(entry.team1Name)} against ${escapeHtml(entry.team2Name)}">Match Sheet</button>` : ''}
                 </div>`;
         }).join('');
     }
@@ -2732,6 +2770,329 @@ function updateHistoryButton() {
     const btn = document.getElementById('historyBtn');
     if (!btn) return;
     btn.style.display = loadMatchHistory().length > 0 ? '' : 'none';
+}
+
+// ── Match sheet (v4.35) ──────────────────────────────────────────────────
+// matchRecord() is a finished match in one plain object, teams as 'A' and 'B'. Match History keeps it,
+// and it is all that buildSheet(), the CSV and the JSON read, so an old match prints like the current one.
+function matchRecord() {
+    const [a, b] = state.team1OriginalId === 'A' ? [1, 2] : [2, 1];
+    const team = n => ({
+        name: state[`team${n}Name`], players: state[`team${n}Players`],
+        captain: state[`team${n}Captain`], libero: state[`team${n}Libero`]
+    });
+    return {
+        format: 1, app: APP_VERSION, info: state.sheetInfo,
+        matchType: state.matchType, rules: getRules(), partial: state.partial,
+        startedAt: state.matchStartedAt,
+        teams: { A: team(a), B: team(b) },
+        sets: state.setHistory.map(s => ({ a: s[`team${a}Score`], b: s[`team${b}Score`], startedAt: s.startedAt, endedAt: s.endedAt })),
+        log: state.log
+    };
+}
+
+// The score with the acting team's points first, as a scorer writes it.
+const ownScore = (e, team) => (team === 'A' ? `${e.a}:${e.b}` : `${e.b}:${e.a}`);
+const pointsOf = (e, team) => (team === 'A' ? e.a : e.b);
+
+// What a scorer would have on paper, from the record alone. The rules it follows are in the scorer's
+// manual that FIVB and USA Volleyball publish for international matches.
+function buildSheet(record) {
+    const remarks = [], sanctions = [];
+    const { regularSetPoints, finalSetPoints } = record.rules;
+    if (regularSetPoints !== 25 || finalSetPoints !== 15) remarks.push(`Sets to ${regularSetPoints} points, deciding set to ${finalSetPoints}.`);
+    if (record.partial) remarks.push('The app was updated during this match. Earlier actions are not on this sheet.');
+    else if (!record.log.some(e => e.k === 'lineup')) remarks.push('Kept without player lists.');
+
+    const sets = Array.from({ length: record.matchType }, (_, i) => buildSheetSet(record, i + 1, remarks, sanctions));
+    const total = (team, key) => sets.reduce((n, s) => n + (s.played ? s[team][key] : 0), 0);
+    const sum = Object.fromEntries(['A', 'B'].map(t => [t, Object.fromEntries(['T', 'S', 'W', 'P'].map(k => [k, total(t, k)]))]));
+    return { sets, sanctions, remarks, sum };
+}
+
+function buildSheetSet(record, set, remarks, sanctions) {
+    const events = record.log.filter(e => e.set === set);
+    const points = events.filter(e => e.k === 'pt');
+    const result = record.sets[set - 1];
+    const other = team => (team === 'A' ? 'B' : 'A');
+    // The deciding set writes the team on the left at the court change twice.
+    const left = !result ? null : (events.find(e => e.k === 'sides') ?? points[0])?.l ?? 'A';
+    const total = { A: result?.a ?? 0, B: result?.b ?? 0 };
+    // Without every point of the set nobody knows who served when.
+    const whole = points.length > 0 && points.length === total.A + total.B;
+
+    const section = team => ({ team, touts: [], pens: [], cols: Array.from({ length: 6 }, () => ({ no: null, out: false, subs: [], rounds: [] })) });
+    // The team that starts the deciding set on the left is written twice: before and after the court change.
+    const sections = [section(left), section(left && other(left)), ...(set === record.matchType ? [section(left)] : [])];
+    let change = null; // that team's points at the court change
+    // Lineups, substitutions and timeouts before the change go into both of its sections.
+    const sectionsOf = team => (team !== left ? [sections[1]] : sections.length < 3 ? [sections[0]] : change === null ? [sections[0], sections[2]] : [sections[2]]);
+
+    const turn = { A: 0, B: 0 }; // rotations so far: column I to VI is turn % 6
+    const box = team => (sectionsOf(team)[0].cols[turn[team] % 6].rounds[Math.floor(turn[team] / 6)] ??= {});
+    const court = { A: [], B: [] }; // who holds each column; a libero only covers them
+    let last = null;
+
+    for (const e of events) {
+        const { t } = e, at = `Set ${set}, ${t} ${t && ownScore(e, t)}`;
+        const col = court[t]?.indexOf(e.out);
+        if (e.k === 'lineup') {
+            for (const team of ['A', 'B']) {
+                court[team] = [...e[team]];
+                sectionsOf(team).forEach(s => e[team].forEach((no, i) => { s.cols[i].no = no; }));
+            }
+        } else if (e.k === 'pt') {
+            if (whole) {
+                if (!last) box(other(e.sv)).x = true; // it rotates before its first serve
+                else if (last.t !== e.sv) box(last.t).v = pointsOf(last, last.t); // the serve was corrected
+                // Serving on through the court change: ticked before it already, so not again.
+                const goesOn = e.sv === left && sections[0].cols[turn[left] % 6].rounds[Math.floor(turn[left] / 6)]?.tick;
+                if (!goesOn) box(e.sv).tick = true;
+                if (t !== e.sv) {
+                    box(e.sv).v = pointsOf(e, e.sv);
+                    turn[t]++;
+                }
+            }
+            if (e.pen) sectionsOf(t)[0].pens.push(pointsOf(e, t));
+            last = e;
+        } else if (e.k === 'to') {
+            sectionsOf(t).forEach(s => s.touts.push(ownScore(e, t)));
+        } else if (e.k === 'sides') {
+            change = pointsOf(e, left);
+        } else if (e.k === 'serve' && e.a + e.b) {
+            remarks.push(`${at}: serve given to ${t} by the referee.`);
+        } else if (e.k === 'card' || e.k === 'delay') {
+            // A jersey can be a letter: "#D" is a player, "D" a delay, "C" the coach.
+            const who = e.who ? e.who.replace(/^(?=.*\D)/, '#') : e.staff ?? 'D';
+            sanctions.push({ c: e.c, who, team: t, set, at: ownScore(e, t) });
+        } else if (e.k === 'sub') {
+            if (e.ex) remarks.push(`${at}: exceptional substitution, #${e.out} out, #${e.in} in.`);
+            if (col < 0) continue;
+            court[t][col] = e.in;
+            for (const { cols: { [col]: c } } of sectionsOf(t)) {
+                const sub = c.subs.find(s => s.no === e.out && !s.off);
+                if (e.ex) { // someone who came on that way has no box: they are in the remarks only
+                    if (sub) sub.out = true;
+                    else if (c.no === e.out) c.out = true;
+                }
+                else if (sub && sub.for === e.in) sub.off = ownScore(e, t);
+                else c.subs.push({ no: e.in, for: e.out, on: ownScore(e, t) });
+            }
+        }
+    }
+
+    if (whole) {
+        // Each team's last points are circled: the winner's in the box of its server, or of the player
+        // who would serve next; the loser's where they already are.
+        const winner = total.A > total.B ? 'A' : 'B';
+        box(winner).v = total[winner];
+        for (const team of ['A', 'B']) {
+            const final = sections.filter(s => s.team === team)
+                .map(s => s.cols[turn[team] % 6].rounds[Math.floor(turn[team] / 6)]).filter(b => b && 'v' in b).pop();
+            if (final) final.last = true;
+        }
+    }
+    sections.forEach((s, i) => {
+        s.from = i === 2 ? (change ?? total[left] ?? 0) + 1 : 1;
+        s.to = i === 0 && sections.length === 3 && change !== null ? change : total[s.team] ?? 0;
+    });
+
+    const count = (kind, team) => events.filter(e => e.k === kind && e.t === team && !e.ex).length;
+    const stats = team => ({ T: count('to', team), S: count('sub', team), W: total[team] > total[other(team)] ? 1 : 0, P: total[team] });
+    return {
+        set, played: !!result, decider: set === record.matchType, sections, change,
+        serves: whole ? points[0].sv : null,
+        startedAt: result?.startedAt, endedAt: result?.endedAt,
+        A: stats('A'), B: stats('B')
+    };
+}
+
+// The sheet as HTML, laid out like the international one: a section for each team in each set, then
+// sanctions, results and signatures. Every value a referee typed goes through esc().
+function renderSheet(record) {
+    const { sets, sanctions, remarks, sum } = buildSheet(record);
+    const esc = v => escapeHtml(v ?? '');
+    const name = t => esc(record.teams[t]?.name);
+    const ring = (v, on) => (on ? `<i class="ms-ring">${esc(v)}</i>` : esc(v));
+    const clock = at => (at ? new Date(at).toLocaleTimeString('sv', { hour: '2-digit', minute: '2-digit' }) : '');
+    const mins = (from, to) => (from && to ? Math.round((to - from) / 60000) : null);
+    const row = (cells, tag = 'td') => `<tr>${cells.map(c => `<${tag}>${c}</${tag}>`).join('')}</tr>`;
+
+    // Scored points are struck, a penalty's is circled too, and what was never reached is crossed out.
+    const pointsGrid = (s, set) => {
+        const cols = set.decider ? 3 : 4;
+        const rows = Math.max(set.decider ? 10 : 12, Math.ceil(s.to / cols));
+        return Array.from({ length: cols }, (_, c) => {
+            const cells = Array.from({ length: rows }, (_, r) => c * rows + r + 1);
+            const mark = (list, cls) => list.map(n => `<i class="${cls}${s.pens.includes(n) ? ' ms-ring' : ''}">${n}</i>`).join('');
+            if (!set.played) return `<div>${mark(cells, '')}</div>`;
+            const unused = list => (list.length
+                ? `<div class="ms-unused" style="flex-grow:${list.length}"><svg viewBox="0 0 10 10" preserveAspectRatio="none"><path d="M0 0H10L0 10H10Z"/></svg>${mark(list, '')}</div>` : '');
+            return `<div>${unused(cells.filter(n => n < s.from))}${mark(cells.filter(n => n >= s.from && n <= s.to), 'ms-cut')}${unused(cells.filter(n => n > s.to))}</div>`;
+        }).join('');
+    };
+
+    const teamSection = (s, set, i) => {
+        const half = Math.ceil(Math.max(set.decider ? 6 : 8, ...s.cols.map(c => c.rounds.length)) / 2);
+        const wide = (value, cls = '') => `<tr class="${cls}">${s.cols.map(c => `<td colspan="2">${value(c)}</td>`).join('')}</tr>`;
+        const stack = value => c => c.subs.map(value).join('<br>');
+        const service = (c, n) => {
+            const r = c.rounds[n - 1];
+            return `<td class="ms-serve"><small class="${r?.tick ? 'ms-cut' : ''}">${n}</small>${r?.x ? 'X' : ''}${r && 'v' in r ? ring(r.v, r.last) : ''}</td>`;
+        };
+        const serves = letter => (set.serves && (set.serves === s.team) === (letter === 'S') ? ring(letter, true) : letter);
+        const touts = Array.from({ length: Math.max(2, s.touts.length) }, (_, n) => `<span>${s.touts[n] ?? ':'}</span>`).join('');
+        const when = i === 0 ? `<span>Start ${clock(set.startedAt)}</span>` : i === 1 ? `<span>End ${clock(set.endedAt)}</span>` : '';
+        return `<div class="ms-section">
+            <div class="ms-head"><b>${name(s.team)}</b>${s.team ? ring(s.team, true) : ''}
+                ${i === 2 ? `<span>Points at change ${set.change ?? ''}</span>` : `<span>${serves('S')} ${serves('R')}</span>`}${when}</div>
+            <table><thead><tr>${['I', 'II', 'III', 'IV', 'V', 'VI'].map(n => `<th colspan="2" scope="col">${n}</th>`).join('')}</tr></thead><tbody>
+                ${wide(c => ring(c.no, c.out), 'ms-starters')}
+                ${wide(stack(x => ring(x.no, x.off || x.out)))}
+                ${wide(c => stack(x => x.on)(c) || ':')}
+                ${wide(c => stack(x => x.off ?? ':')(c) || ':')}
+                ${Array.from({ length: half }, (_, r) => `<tr>${s.cols.map(c => service(c, r + 1) + service(c, r + 1 + half)).join('')}</tr>`).join('')}
+            </tbody></table>
+            <div class="ms-points"><div class="ms-grid">${pointsGrid(s, set)}</div><div class="ms-touts"><b>T</b>${touts}</div></div>
+        </div>`;
+    };
+
+    const setHtml = set => `<section class="ms-set${set.decider ? ' ms-decider' : ''}">
+        <h4>Set ${set.set}</h4>${set.sections.map((s, i) => (i === 2 ? '<h4>Change side</h4>' : '') + teamSection(s, set, i)).join('')}</section>`;
+
+    const sanctionRows = Array.from({ length: Math.max(8, sanctions.length) }, (_, i) => {
+        const s = sanctions[i];
+        return row(s ? [...['W', 'P', 'E', 'D'].map(c => (s.c === c ? esc(s.who) : '')), s.team, s.set, s.at] : Array(7).fill(''));
+    }).join('');
+
+    const played = sets.filter(s => s.played);
+    const durations = played.map(s => mins(s.startedAt, s.endedAt));
+    const setTime = durations.every(m => m !== null) ? durations.reduce((n, m) => n + m, 0) : null;
+    const start = played[0]?.startedAt ?? record.startedAt; // the first serve, not the line-ups before it
+    const end = played.at(-1)?.endedAt;
+    const resultRow = (label, A, B) => row([A.T, A.S, A.W, A.P, label, B.P, B.W, B.S, B.T]);
+    const winner = sum.A.W > sum.B.W ? 'A' : 'B';
+    const results = `<table class="ms-results"><thead>
+        <tr><th colspan="4">${name('A')} ${ring('A', true)}</th><th>Set</th><th colspan="4">${ring('B', true)} ${name('B')}</th></tr>
+        ${row(['T', 'S', 'W', 'P', '(minutes)', 'P', 'W', 'S', 'T'], 'th')}</thead><tbody>
+        ${sets.map(s => (s.played ? resultRow(`${s.set} (${mins(s.startedAt, s.endedAt) ?? ''})`, s.A, s.B) : resultRow(s.set, {}, {}).replace(/undefined/g, ''))).join('')}
+        ${resultRow(`Total (${setTime ?? ''})`, sum.A, sum.B)}
+        <tr><td colspan="9">Start ${clock(start)} · End ${clock(end)} · Match ${mins(start, end) ?? ''} min</td></tr>
+        <tr><th colspan="9">Winner: ${name(winner)} ${Math.max(sum.A.W, sum.B.W)}:${Math.min(sum.A.W, sum.B.W)}</th></tr></tbody></table>`;
+
+    const roster = t => {
+        const { players, captain, libero } = record.teams[t];
+        const numbers = players.filter(p => p !== libero).map(p => ring(p, p === captain)).join(' ');
+        return `<div><h4>${ring(t, true)} ${name(t)}</h4><p>${numbers || (captain ? ring(captain, true) : '')}</p>
+            <p>Libero: ${libero ? ring(libero, libero === captain) : '–'}</p></div>`;
+    };
+    const line = label => `<div class="ms-line">${label}</div>`;
+
+    // The page size is in here so that it applies only while a sheet is open: in styles.css it would turn
+    // every printed page of the site sideways, the guides included.
+    return `<style>@page { size: A4 landscape; margin: 6mm; }</style><div class="ms">
+        <header><b>Match sheet</b><span>Competition: ${esc(record.info.competition)}</span><span>Place: ${esc(record.info.place)}</span>
+            <span>Match no.: ${esc(record.info.number)}</span><span>Date: ${record.startedAt ? new Date(record.startedAt).toLocaleDateString('sv') : ''}</span></header>
+        <div class="ms-sets">${sets.map(setHtml).join('')}</div>
+        <div class="ms-bottom">
+            <div><h4>Sanctions</h4><table><thead>${row(['W', 'P', 'E', 'D', 'Team', 'Set', 'Score'], 'th')}</thead><tbody>${sanctionRows}</tbody></table>
+                <p>W warning, P penalty, E expulsion, D disqualification. A “D” in W or P is a delay.</p></div>
+            <div><h4>Results</h4>${results}</div>
+            <div class="ms-rosters">${roster('A')}${roster('B')}<p>The captain is circled.</p></div>
+            <div><h4>Remarks</h4><p class="ms-remarks">${remarks.map(esc).join('<br>')}</p>
+                ${['Captain A', 'Captain B', 'Scorer', '1st referee', '2nd referee'].map(line).join('')}</div>
+        </div>
+        <footer>Made with SpikeSheet. Not an official FIVB form.</footer>
+    </div>`;
+}
+
+let _sheet = null; // the record in #sheetModal
+
+function openSheet(record) {
+    _sheet = record;
+    document.querySelectorAll('[data-sheet-info]').forEach(input => { input.value = record.info[input.dataset.sheetInfo] || ''; });
+    document.getElementById('sheetModal').classList.remove('hidden');
+    drawSheet();
+    track('sheet_open', { sets: record.sets.length });
+}
+
+function drawSheet() {
+    const page = document.getElementById('sheetPage');
+    page.innerHTML = renderSheet(_sheet);
+    // A4 on its side is 748 px high inside the margins, and Safari prints about 1.5% taller than it
+    // draws. Long names or many cards take more than that: shrink to fit.
+    const sheet = page.querySelector('.ms');
+    sheet.style.zoom = Math.min(1, 730 / (sheet.offsetHeight - 16)); // less its padding on screen
+}
+
+// A field saves when it loses focus, which closing the dialog or Ctrl+P does not do by itself.
+function saveOpenField() {
+    if (document.activeElement?.dataset.sheetInfo) document.activeElement.blur();
+}
+
+function closeSheet() {
+    saveOpenField();
+    document.getElementById('sheetModal').classList.add('hidden');
+    document.getElementById('sheetPage').innerHTML = '';
+}
+
+function saveSheetInfo(field, value) {
+    _sheet.info[field] = value.trim();
+    drawSheet();
+    if (!_sheet.startedAt) return; // before v3.07: nothing tells this match from another
+    // The match on screen and its history entry are two copies of one record.
+    if (_sheet.startedAt === state.matchStartedAt) {
+        state.sheetInfo = { ..._sheet.info };
+        saveState();
+    }
+    const history = loadMatchHistory();
+    const entry = history.find(e => e.record && e.record.startedAt === _sheet.startedAt);
+    if (!entry) return;
+    entry.record.info = _sheet.info;
+    if (!writeHistory(history)) showNotice('These details can’t be saved: storage full or blocked. They are on this sheet until you close it.');
+}
+
+const sheetFileName = () => {
+    const slug = text => [...text.toLowerCase()].slice(0, 30).join('').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+    return ['spikesheet', new Date(_sheet.startedAt || Date.now()).toLocaleDateString('sv'), slug(_sheet.teams.A.name), slug(_sheet.teams.B.name)].filter(Boolean).join('-');
+};
+
+function printSheet() {
+    const title = document.title;
+    document.title = sheetFileName(); // the name a browser gives the PDF
+    window.addEventListener('afterprint', () => { document.title = title; }, { once: true });
+    window.print();
+    track('sheet_export', { format: 'print' });
+}
+
+async function saveFile(name, type, text) {
+    const file = new File([text], name, { type });
+    // On a phone the share sheet can save, send or print it. A computer downloads it.
+    if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+        try { return await navigator.share({ files: [file] }); }
+        catch (err) { if (err.name === 'AbortError') return; }
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+function exportSheet(format) {
+    const [type, text] = format === 'csv' ? ['text/csv', matchCsv(_sheet)] : ['application/json', JSON.stringify(_sheet, null, 2)];
+    track('sheet_export', { format });
+    return saveFile(`${sheetFileName()}.${format}`, type, text);
+}
+
+function matchCsv(record) {
+    const name = team => record.teams[team]?.name; // not every action belongs to a team
+    // A typed name can start with = + - or @, which a spreadsheet would run as a formula.
+    const cell = v => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+    const time = at => new Date(at).toLocaleString('sv'); // Swedish dates sort: 2026-12-26 19:30:00
+    const rows = [['Set', 'Time', name('A'), name('B'), 'Event'],
+        ...record.log.map(e => [e.set, time(e.at), e.a, e.b, eventText(e, name)])];
+    return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n'); // the mark tells Excel it is UTF-8
 }
 
 // ── Changelog modal ──────────────────────────────────────────────────────
@@ -3637,7 +3998,7 @@ function shakeModal(contentEl) {
 // hide path for free and keeps this change additive rather than a refactor of match-flow code.
 
 const MODAL_IDS = ['subModal', 'cardModal', 'timeoutModal', 'setBreakModal', 'deciderSwitchModal',
-    'returnToSetupModal', 'serveSwitchModal', 'historyModal', 'changelogModal',
+    'returnToSetupModal', 'serveSwitchModal', 'historyModal', 'sheetModal', 'changelogModal',
     'settingsModal', 'feedbackModal'];
 
 // Escape policy. Invokes the existing close FUNCTION, never the `hidden` class directly —
@@ -3661,6 +4022,7 @@ const MODAL_ESCAPE_CLOSERS = {
     returnToSetupModal: closeReturnToSetupModal,
     serveSwitchModal: closeServeSwitchModal,
     historyModal: closeHistoryModal,
+    sheetModal: closeSheet,
     changelogModal: closeChangelogModal,
     settingsModal: closeSettingsModal,
     feedbackModal: closeFeedbackModal
@@ -4176,6 +4538,7 @@ function resetMatchState() {
     state.matchDurationSec = null;
     state.log = [];
     state.partial = false;
+    state.sheetInfo = { competition: '', place: '', number: '' };
     _restoredRotationSetup = null;
 }
 
@@ -4234,9 +4597,8 @@ function pushSnapshot() {
 const STAFF = { C: 'coach', AC1: 'assistant coach 1', AC2: 'assistant coach 2', T: 'therapist', M: 'doctor' };
 const CARD_NAMES = { W: 'Yellow card (warning)', P: 'Red card (penalty)', E: 'Expulsion', D: 'Disqualification' };
 
-// One log entry as a sentence.
-function eventText(e) {
-    const name = id => (id === state.team1OriginalId ? state.team1Name : state.team2Name);
+// One log entry as a sentence. `name` gives a team's name: a match from the history has its own.
+function eventText(e, name = id => (id === state.team1OriginalId ? state.team1Name : state.team2Name)) {
     const team = name(e.t);
     switch (e.k) {
         case 'pt': return `Point ${team}${e.pen ? ' (penalty)' : ''}`;
@@ -4491,7 +4853,8 @@ function checkSetWin() {
                 team2Sets: state.team2Sets,
                 winner: state.team1Sets > state.team2Sets ? state.team1Name : state.team2Name,
                 ...sideColors(),
-                setHistory: state.setHistory.map(s => ({ team1Score: s.team1Score, team2Score: s.team2Score, winner: s.winner }))
+                setHistory: state.setHistory.map(s => ({ team1Score: s.team1Score, team2Score: s.team2Score, winner: s.winner })),
+                record: matchRecord()
             });
             updateHistoryButton();
             endMatch();
@@ -5098,7 +5461,7 @@ function undoLastAction() {
         const history = loadMatchHistory();
         // An entry written before v4.33 has no startedAt.
         if (history[0] && history[0].startedAt === (undone.t ? state.matchStartedAt : undefined)) {
-            try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(1))); } catch (_) {}
+            writeHistory(history.slice(1));
             updateHistoryButton();
         }
         acquireWakeLock();
