@@ -64,6 +64,7 @@ function boot(store = {}) {
         getComputedStyle: () => ({ getPropertyValue: () => '#112233' }),
         setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
         requestAnimationFrame() {},
+        CSS: { supports: () => false },
         console, performance, URL, URLSearchParams, TextEncoder, TextDecoder, btoa, atob
     };
     window.window = window.self = window;
@@ -1091,6 +1092,21 @@ test('competition details typed on the sheet are saved with the match and with i
     assert.deepEqual(plain(reloaded.state.sheetInfo), { competition: '', place: 'Hall 2', number: '14' });
     reloaded.run('resetMatchState()');
     assert.equal(reloaded.state.sheetInfo.place, '');
+});
+
+test('the sheet is drawn small enough for one page, and narrower on an iPhone, which cuts off the right side', () => {
+    const app = shortMatch();
+    const sheet = { style: {} };
+    const width = (height, iPhone) => {
+        sheet.offsetHeight = height + 16;
+        app.window.CSS.supports = () => iPhone;
+        app.run('openSheet(matchRecord())');
+        return 1077 * sheet.style.zoom;
+    };
+    app.window.document.getElementById('sheetPage').querySelector = () => sheet;
+    assert.equal(width(550, false), 1077);
+    assert.ok(width(550, true) < 960);
+    assert.ok(1000 * width(1000, true) / 1077 < 680);
 });
 
 test('the CSV has one row for each action and never lets a team name run as a formula', () => {

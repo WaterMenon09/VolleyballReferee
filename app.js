@@ -3019,10 +3019,12 @@ function openSheet(record) {
 function drawSheet() {
     const page = document.getElementById('sheetPage');
     page.innerHTML = renderSheet(_sheet);
-    // A4 on its side is 748 px high inside the margins, and Safari prints about 1.5% taller than it
-    // draws. Long names or many cards take more than that: shrink to fit.
+    // Shrink to fit one A4 page. iPhones and iPads (the only ones with touch-callout) add their own margins
+    // and footer: 680 px of height fits and 690 does not. They also ignore @page and start with the paper
+    // upright, where only about 960 px fit across and the rest is cut off.
     const sheet = page.querySelector('.ms');
-    sheet.style.zoom = Math.min(1, 730 / (sheet.offsetHeight - 16)); // less its padding on screen
+    const widest = CSS.supports('-webkit-touch-callout', 'none') ? 0.88 : 1;
+    sheet.style.zoom = Math.min(widest, 670 / (sheet.offsetHeight - 16)); // less its padding on screen
 }
 
 // A field saves when it loses focus, which closing the dialog or Ctrl+P does not do by itself.

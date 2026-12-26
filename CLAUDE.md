@@ -245,6 +245,10 @@ function for that reason.
   sideways, guides included. `closeSheet()` empties `#sheetPage` to take it away again.
 - **One page is a promise.** `drawSheet()` shrinks a tall sheet with `zoom`, so it must run while the dialog is
   visible. `.sheet-page` keeps the full width in print, or Safari scales the smaller sheet back up.
+- **iPhones and iPads set the limits, and "one page" does not prove the sheet is whole.** They ignore `@page`,
+  start with the paper upright and cut off whatever is wider than about 960 px, without a word. Hence the 0.88
+  cap in `drawSheet()`. Print CSS cannot do it: `(orientation: portrait)` does not follow the paper picked
+  there. After a layout change, check the **right edge** in the iOS Simulator's print preview, both ways up.
 - **It must never pass for certified paperwork:** no FIVB name or logo, and the footer says so. Keep the FAQ
   answer's "No".
 

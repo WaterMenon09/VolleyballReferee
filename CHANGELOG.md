@@ -12,7 +12,7 @@ The match sheet: the third of three releases towards a printable match record.
 
 ### Added
 
-- **Match sheet.** A button on the final result opens a printable sheet laid out like the international scoresheet: for each set the line-ups, substitutions, service rounds, points and timeouts; then sanctions, results, players, remarks and signature lines. It prints on one A4 page, sideways; long names or many cards make it smaller, never longer. The deciding set has its third section for after the court change.
+- **Match sheet.** A button on the final result opens a printable sheet laid out like the international scoresheet: for each set the line-ups, substitutions, service rounds, points and timeouts; then sanctions, results, players, remarks and signature lines. It prints on one A4 page, sideways; long names or many cards make it smaller, never longer. An iPhone or iPad starts with the paper upright: choose Landscape there for a larger print. The deciding set has its third section for after the court change.
 - **Competition, place and match number**, typed on the sheet and saved with the match.
 - **Sheets for older matches** from Match History, for the newest 20 matches. Older ones keep their result.
 - **CSV and JSON export** of every logged action. On a phone it opens the share sheet where the browser allows that file type.
@@ -21,6 +21,7 @@ The match sheet: the third of three releases towards a printable match record.
 
 - When storage is full, the oldest match sheets are removed first and their results stay. If a match can't be kept at all, the app says so. Before, it was lost silently.
 - On a phone held sideways, the undo, swap, serve, cards and timeout buttons are 44 px instead of 40.
+- On an iPhone held sideways, dialogs keep clear of the camera cut-out.
 - The homepage feature card about the full-time graphic now describes the match sheet; the section below it already showed the graphic.
 
 ### Known limits

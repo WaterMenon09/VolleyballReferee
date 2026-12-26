@@ -1137,7 +1137,7 @@ textarea:focus-visible,
 .modal {
     position: fixed; inset: 0; z-index: var(--z-modal);
     display: flex; align-items: center; justify-content: center;
-    padding: var(--sp-4);
+    padding: var(--sp-4) max(var(--sp-4), env(safe-area-inset-right, 0px)) var(--sp-4) max(var(--sp-4), env(safe-area-inset-left, 0px));
     background: rgba(5, 13, 38, 0.62);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
@@ -3457,7 +3457,7 @@ textarea:focus-visible,
 
 .card-pick[aria-pressed="true"],
 .card-pick.suggested,
-.sub-option[aria-pressed="true"] {
+#cardPeople [aria-pressed="true"] { /* the id beats .sub-option's hover style, which iOS keeps after a tap */
     border-color: var(--gold);
     background: rgba(var(--gold-rgb), 0.15);
 }
