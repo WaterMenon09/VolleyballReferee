@@ -17,7 +17,8 @@ Any push to `main` deploys to GitHub Pages (`.github/workflows/deploy.yml`).
 
 - **Tests (v4.33): `node --test tests/*.test.mjs`** — no install; pass the glob, a bare folder fails
   on Node 24. They load the real `app.js` in `node:vm` with a stub DOM, so they cover match logic only,
-  never layout or events. CI runs them, `node --check` on `app.js`/`sw.js`, and the minify gate;
+  never layout or events. CI runs them and `node --check` on `app.js`/`sw.js` for every pull request
+  and push to `main`; the minify gate runs only in the deploy job, so **not on pull requests**;
   inline `<script>`s and JSON-LD blocks are unchecked — parse JSON-LD after editing it.
 - **`docs/` is gitignored:** plans (`docs/todo/` active, `docs/done/` finished) are local-only,
   absent from worktrees and clones.

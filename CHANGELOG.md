@@ -46,7 +46,7 @@ Undo covers every action, and the app now keeps a log of the match. First of thr
 - `state.log` records every point, substitution, libero replacement, timeout, serve change, lineup and deciding-set side switch with its score, its time and the team on the left. Nothing shows it yet.
 - Undo steps store list lengths instead of copies of the whole set history. In a simulated long five-set match, the saved state peaked at about 1.8 million characters before.
 - `STORAGE_SCHEMA` is 5. A match in progress from v4.32 is migrated and its earlier steps can still be undone; its log is marked partial. One saved during a set break asks for lineups again.
-- First automated tests: `node --test tests/*.test.mjs`, also run in CI before each deploy.
+- First automated tests: `node --test tests/*.test.mjs`, also run in CI on every pull request and before each deploy.
 - `swapTeams()` builds on `switchSides()`, and every colour lookup by side uses `sideColors()`. Unused demo functions and CSS rules removed.
 
 ## v4.32 — 2026-11-16
