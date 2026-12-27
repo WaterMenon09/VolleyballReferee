@@ -491,7 +491,7 @@ body[data-screen="scoreboard"] { overflow: visible; } /* html still clips sidewa
         left: calc(var(--sp-2) + env(safe-area-inset-left, 0px)); right: calc(50% + 48px); max-width: none;
     }
 }
-@media (orientation: landscape) and (max-height: 319px) { /* Safari with its tab bar: room for a name on three lines */
+@media (orientation: landscape) and (max-height: 320px) { /* a small phone, or Safari with its tab bar: room for long names */
     .team > .team-name { font-size: 1rem; line-height: 1; }
     :where(.current-set:has(.rotation-grid:not(.hidden))) .team > .score { font-size: 4rem; }
 }
@@ -804,7 +804,7 @@ body[data-screen="matchResult"] .container { max-width: 1180px; padding: var(--b
     .set-chart-header { flex-flow: row wrap; gap: 0 var(--sp-2); }
     .lead-chart { width: auto; height: clamp(76px, 18svh, 150px); }
 }
-@media (min-width: 1000px) { .box-score th:not(.box-score-name), .box-score td:not(.box-score-name) { padding-inline: 12px; } }
+@media (min-width: 62.5em) { .box-score th:not(.box-score-name), .box-score td:not(.box-score-name) { padding-inline: 12px; } }
 
 /* ══ Homepage: the headline, then a court that plays ═══════════════════════════════ */
 .home-court { display: none; }
