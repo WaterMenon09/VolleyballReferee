@@ -11,12 +11,10 @@
     <!-- Pins the home-screen name on iOS versions that predate manifest short_name support -->
     <meta name="apple-mobile-web-app-title" content="SpikeSheet">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="theme-color" content="#071545">
+    <meta name="theme-color" content="#10292d">
     <title>SpikeSheet — Free Volleyball Scoreboard &amp; Scoresheet App</title>
     <link rel="icon" type="image/png" href="icons/volleyball.png">
     <link rel="apple-touch-icon" href="icons/volleyball.png">
-    <link rel="preload" href="fonts/display-800.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="fonts/body-400.woff2" as="font" type="font/woff2" crossorigin>
     <script>
       // ── Entry gate ──────────────────────────────────────────────────────────────
       // #home is the default-visible screen in the markup, so a crawler or a no-JS load
@@ -54,8 +52,25 @@
          data-entry rule at all — which would paint the homepage on top of a restored match.
          Co-locating them means the gate can never be out of sync with its own attribute. */
       html[data-entry="app"] #home { display: none !important; }
+      /* Parts only the new look has. court.css shows them; here for the same cache reason as above. */
+      .court-only { display: none; }
     </style>
     <link rel="stylesheet" href="styles.css">
+    <!-- The new look, over the original above. app.js switches it (applyUi); the script applies the
+         same rule before the first paint. A test compares the two. -->
+    <link rel="stylesheet" href="court.css" media="screen" id="courtCss">
+    <script>
+      try {
+        (function () {
+          var get = function (k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } };
+          var match = get('vb-match-state').state || {};
+          if (get('vb-settings').classicUi || (match.matchStarted && !match.matchOver && !match.courtUi)) {
+            document.getElementById('courtCss').media = 'not all';
+            document.querySelector('meta[name="theme-color"]').content = '#071545';
+          }
+        })();
+      } catch (e) {}
+    </script>
     <link rel="manifest" href="./manifest.webmanifest">
     <meta name="description" content="Free volleyball scoreboard and scoresheet app. Track scores, rotations, substitutions, libero and timeouts under FIVB rules — in your browser, offline, with no sign-up.">
     <!-- The canonical URL. Every og:/twitter: URL below keeps the full /VolleyballReferee/ path
@@ -202,10 +217,9 @@
           <div class="home-cta-row">
             <button id="homeStartBtn" class="btn btn-primary btn-xl">Start scoring</button>
             <a class="home-ghost-link" href="#homeFeatures">See what it tracks</a>
+            <p class="home-free court-only">Free, with no sign-up.</p>
           </div>
         </div>
-        <!-- The demo bleeds past the right gutter on desktop: a live feed continuing
-             beyond the frame, not a boxed screenshot. Clipped by .home-demo-band. -->
         <div class="home-demo-band">
           <div class="home-demo-rail">
             <p class="eyebrow home-eyebrow home-demo-cap">Live — deciding set</p>
@@ -298,6 +312,9 @@
                  the box score is complete and the fixed footer lands in the gap beneath it. -->
             <img src="icons/result-screen.webp" alt="SpikeSheet's full-time screen: MSBY Black Jackals beat Schweiden Adlers 2-1, shown with a set-by-set box score, per-set durations, and match statistics including longest run, lead changes and biggest comeback."
                  width="400" height="890" loading="lazy" decoding="async">
+            <!-- The same match in the new look, at twice the size it is shown. A hidden lazy image is not loaded. -->
+            <span class="court-only"><img src="icons/result-court.webp" alt="SpikeSheet's result screen: MSBY Black Jackals beat Schweiden Adlers 2-1, with the set-by-set box score and buttons to share the result or open the match sheet."
+                 width="400" height="688" loading="lazy" decoding="async"></span>
           </figure>
         </div>
       </section>
@@ -442,32 +459,32 @@
         <div id="setup" class="setup-panel hidden" tabindex="-1">
             <div class="screen-head">
                 <span class="eyebrow">New Match</span>
-                <h2>Match Setup</h2>
+                <h2>Match setup</h2>
             </div>
             <div class="team-setup-container">
                 <section class="team-card team1-setup">
                     <header class="team-card-head"><span class="team-tag">Team 1</span><button type="button" id="savedTeamsToggle1" class="btn btn-secondary btn-sm saved-toggle hidden" aria-expanded="false" aria-controls="savedTeamsList1">Saved teams</button></header>
                     <ul id="savedTeamsList1" class="saved-list hidden" data-side="1"></ul>
                     <div class="team-input">
-                        <label for="team1Name">Team Name:</label>
+                        <label for="team1Name">Team name</label>
                         <input type="text" id="team1Name" value="Team A">
                     </div>
                     <div class="team-input">
-                        <label for="team1Players">Jersey Numbers (comma separated):</label>
+                        <label for="team1Players">Jersey numbers (comma separated)</label>
                         <input type="text" id="team1Players" placeholder="1, 2, A, ⚡, 10">
                     </div>
                     <div class="team-input-row">
                         <div class="team-input">
-                            <label for="team1Captain">Captain #:</label>
+                            <label for="team1Captain">Captain #</label>
                             <input type="text" id="team1Captain" placeholder="Cap" maxlength="3">
                         </div>
                         <div class="team-input">
-                            <label for="team1Libero">Libero #:</label>
+                            <label for="team1Libero">Libero #</label>
                             <input type="text" id="team1Libero" placeholder="Lib" maxlength="3">
                         </div>
                     </div>
                     <div class="color-picker-row">
-                        <label>Color:</label>
+                        <label>Color</label>
                         <input type="color" id="team1Color" value="#2979ff">
                         <div class="color-presets">
                             <button class="color-swatch" data-team="1" data-color="#2979ff" style="background:#2979ff" title="Blue"></button>
@@ -483,25 +500,25 @@
                     <header class="team-card-head"><span class="team-tag">Team 2</span><button type="button" id="savedTeamsToggle2" class="btn btn-secondary btn-sm saved-toggle hidden" aria-expanded="false" aria-controls="savedTeamsList2">Saved teams</button></header>
                     <ul id="savedTeamsList2" class="saved-list hidden" data-side="2"></ul>
                     <div class="team-input">
-                        <label for="team2Name">Team Name:</label>
+                        <label for="team2Name">Team name</label>
                         <input type="text" id="team2Name" value="Team B">
                     </div>
                     <div class="team-input">
-                        <label for="team2Players">Jersey Numbers (comma separated):</label>
+                        <label for="team2Players">Jersey numbers (comma separated)</label>
                         <input type="text" id="team2Players" placeholder="1, 2, A, ⚡, 10">
                     </div>
                     <div class="team-input-row">
                         <div class="team-input">
-                            <label for="team2Captain">Captain #:</label>
+                            <label for="team2Captain">Captain #</label>
                             <input type="text" id="team2Captain" placeholder="Cap" maxlength="3">
                         </div>
                         <div class="team-input">
-                            <label for="team2Libero">Libero #:</label>
+                            <label for="team2Libero">Libero #</label>
                             <input type="text" id="team2Libero" placeholder="Lib" maxlength="3">
                         </div>
                     </div>
                     <div class="color-picker-row">
-                        <label>Color:</label>
+                        <label>Color</label>
                         <input type="color" id="team2Color" value="#ff8f00">
                         <div class="color-presets">
                             <button class="color-swatch" data-team="2" data-color="#ff8f00" style="background:#ff8f00" title="Orange"></button>
@@ -540,7 +557,7 @@
             </div>
             <div id="setupError" class="setup-error hidden"></div>
             <div class="controls">
-                <button id="openSettingsFromSetup" class="btn btn-secondary">Match Settings</button>
+                <button id="openSettingsFromSetup" class="btn btn-secondary">Match settings</button>
             </div>
             <div class="share-import">
                 <button type="button" id="importToggle" class="link-btn" aria-expanded="false" aria-controls="importPanel">Import a shared link</button>
@@ -553,16 +570,16 @@
                     <p id="importStatus" class="setup-hint hidden"></p>
                 </div>
             </div>
-            <button id="startMatch" class="btn btn-primary btn-xl">Start Match</button>
+            <button id="startMatch" class="btn btn-primary btn-xl">Start match</button>
         </div>
 
         <div id="rotationSetup" class="rotation-setup hidden">
             <div class="screen-head">
                 <span class="eyebrow">Lineups</span>
-                <h2>Set Starting Rotations</h2>
+                <h2>Set starting rotations</h2>
             </div>
             <div id="rotationSetupSetScore" class="rotation-setup-score hidden"></div>
-            <p class="rotation-setup-hint">Click on each position to assign a player. Libero is not available for starting rotation.</p>
+            <p class="rotation-setup-hint"><span>Click on each position to assign a player. Libero is not available for starting rotation.</span><span class="court-only">Tap a position, then a player. The libero can’t start.</span></p>
             <div class="rotation-setup-container">
                 <div class="rotation-setup-team">
                     <h3 id="rotationTeam1Name">Team A</h3>
@@ -601,16 +618,17 @@
             </div>
             <div id="rotationSetupError" class="setup-error hidden"></div>
             <div class="controls">
-                <button id="returnToSetupFromRotation" class="btn btn-secondary">Return to Setup</button>
-                <button id="endEarlyFromRotation" class="btn btn-secondary hidden">End Match Early</button>
+                <button id="returnToSetupFromRotation" class="btn btn-secondary">Return to setup</button>
+                <button id="endEarlyFromRotation" class="btn btn-secondary hidden">End match early</button>
             </div>
-            <button id="confirmRotation" class="btn btn-primary btn-xl">Start Match</button>
+            <button id="confirmRotation" class="btn btn-primary btn-xl">Start match</button>
         </div>
 
         <div id="scoreboard" class="scoreboard hidden">
             <div class="match-info">
                 <span id="matchTypeDisplay"></span>
                 <span id="currentSetDisplay"></span>
+                <span id="setsTally" class="court-only"></span>
             </div>
 
             
@@ -636,21 +654,23 @@
                         </div>
                     </div>
                     <div class="score" id="team1Score">0</div>
-                    <button class="btn btn-score" data-team="1">+1 Point</button>
+                    <button class="btn btn-score" data-team="1">+1 point</button>
                 </div>
 
                 <div class="vs-container">
                     <div class="undo-btn" id="undoPoint" title="Undo last action" tabindex="0" role="button">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>
+                        <span class="court-only">Undo</span>
                     </div>
                     <div class="swap-teams" id="swapTeams" title="Swap teams" tabindex="0" role="button">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>
+                        <span class="court-only">Swap</span>
                     </div>
                     <div class="serve-indicator" id="serveIndicator" title="Click to switch service" tabindex="0" role="button">
                         <svg id="serveBall" class="serve-ball" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2c3 4.5 3 15.5 0 20"/><path d="M2.5 9c5 2.5 14 2.5 19 0"/><path d="M3.5 17c4.5-3.5 12.5-3.5 17 0"/></svg>
                     </div>
                     <!-- In this column because a phone held sideways hides .controls. Hidden until app.js binds it. -->
-                    <button type="button" class="undo-btn hidden" id="cardsBtn" title="Cards and delays" aria-label="Cards and delays"><i class="card-ico y"></i><i class="card-ico r joined"></i></button>
+                    <button type="button" class="undo-btn hidden" id="cardsBtn" title="Cards and delays" aria-label="Cards and delays"><i class="card-ico y"></i><i class="card-ico r joined"></i> <span class="court-only">Cards</span></button>
                     <div class="vs">VS</div>
                     <div class="sets-score-center" id="setsScoreCenter"></div>
                 </div>
@@ -676,12 +696,13 @@
                         </div>
                     </div>
                     <div class="score" id="team2Score">0</div>
-                    <button class="btn btn-score" data-team="2">+1 Point</button>
+                    <button class="btn btn-score" data-team="2">+1 point</button>
                 </div>
             </div>
 
             <div class="point-timeline">
-                <h3>Set <span id="timelineSetNumber">1</span> Scoring</h3>
+                <h3>Set <span id="timelineSetNumber">1</span> scoring</h3>
+                <div class="court-only" id="setsPlayed"></div>
                 <div class="timeline-container">
                     <div class="timeline-team">
                         <span class="timeline-label" id="timelineTeam1Label"></span>
@@ -695,37 +716,39 @@
                 <!-- Hidden until app.js binds it, like #cardsBtn: see "Keyboard access" in CLAUDE.md. -->
                 <details id="eventLog" class="event-log hidden">
                     <summary>Match log</summary>
-                    <p id="eventLogNote" class="event-log-note"></p>
-                    <ol id="eventList" class="event-list" tabindex="0" role="region" aria-label="Match log"></ol>
+                    <div class="event-log-body">
+                        <p id="eventLogNote" class="event-log-note"></p>
+                        <ol id="eventList" class="event-list" tabindex="0" role="region" aria-label="Match log"></ol>
+                    </div>
                 </details>
             </div>
 
             
             <div class="controls">
-                <button id="returnToSetup" class="btn btn-secondary">Return to Setup</button>
-                <button id="endEarly" class="btn btn-secondary hidden">End Match Early</button>
+                <button id="returnToSetup" class="btn btn-secondary">Return to setup</button>
+                <button id="endEarly" class="btn btn-secondary hidden">End match early</button>
             </div>
         </div>
 
         <div id="matchResult" class="match-result hidden">
             <div class="screen-head">
                 <span class="eyebrow">Final</span>
-                <h2>Match Complete</h2>
+                <h2>Match complete</h2>
             </div>
             <div id="winner" class="winner"></div>
             <div id="finalScore" class="final-score"></div>
             <div class="result-actions">
-                <button id="shareResult" class="btn btn-secondary btn-xl">Share Result</button>
-                <button id="matchSheet" class="btn btn-secondary btn-xl hidden">Match Sheet</button>
-                <button id="undoMatchPoint" class="btn btn-secondary btn-xl hidden">Undo Last Point</button>
-                <button id="playAgain" class="btn btn-primary btn-xl">Play Again</button>
+                <button id="shareResult" class="btn btn-secondary btn-xl">Share result</button>
+                <button id="matchSheet" class="btn btn-secondary btn-xl hidden">Match sheet</button>
+                <button id="undoMatchPoint" class="btn btn-secondary btn-xl hidden">Undo last point</button>
+                <button id="playAgain" class="btn btn-primary btn-xl">Play again</button>
             </div>
         </div>
     </div>
 
     <div id="subModal" class="modal hidden">
         <div class="modal-content sub-modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="subModalTitle">
-            <h2 id="subModalTitle">Substitute Player</h2>
+            <h2 id="subModalTitle">Substitute player</h2>
             <p id="subCurrentPlayer"></p>
             <p id="subRuleNote" class="sub-rule-note hidden" role="status"></p>
             <div class="sub-options" id="subOptions"></div>
@@ -739,7 +762,7 @@
 
     <div id="cardModal" class="modal hidden">
         <div class="modal-content card-modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="cardModalTitle">
-            <h2 id="cardModalTitle">Cards &amp; Delays</h2>
+            <h2 id="cardModalTitle">Cards &amp; delays</h2>
             <div class="card-teams" role="group" aria-label="Team">
                 <button type="button" class="card-pick" data-card-team="1"></button>
                 <button type="button" class="card-pick" data-card-team="2"></button>
@@ -766,7 +789,7 @@
 
     <div id="timeoutModal" class="modal hidden">
         <div class="modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="timeoutTeamName">
-            <h2 id="timeoutTeamName">Team Timeout</h2>
+            <h2 id="timeoutTeamName">Team timeout</h2>
             <div class="timer-display">
                 <svg class="timer-ring" viewBox="0 0 100 100">
                     <circle class="timer-ring-bg" cx="50" cy="50" r="45"/>
@@ -780,7 +803,7 @@
 
     <div id="setBreakModal" class="modal hidden">
         <div class="modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="setBreakTitle">
-            <h2 id="setBreakTitle">Set Break</h2>
+            <h2 id="setBreakTitle">Set break</h2>
             <div class="timer-display">
                 <svg class="timer-ring" viewBox="0 0 100 100">
                     <circle class="timer-ring-bg" cx="50" cy="50" r="45"/>
@@ -790,7 +813,7 @@
             </div>
             <p class="set-break-toss hidden" id="setBreakToss">Deciding set: hold a new coin toss for sides and first serve.</p>
             <div class="confirm-buttons">
-                <button class="btn btn-secondary hidden" id="undoSetPoint">Undo Point</button>
+                <button class="btn btn-secondary hidden" id="undoSetPoint">Undo point</button>
                 <button class="btn btn-primary" id="continueSetBreak">Continue</button>
             </div>
         </div>
@@ -799,30 +822,30 @@
     <div id="deciderSwitchModal" class="modal hidden">
         <div class="modal-content decider-switch-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="deciderSwitchModalTitle">
             <div class="decider-switch-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg></div>
-            <h2 id="deciderSwitchModalTitle">Switch Sides</h2>
+            <h2 id="deciderSwitchModalTitle">Switch sides</h2>
             <p class="decider-switch-subtitle">A team has reached the halfway point of the deciding set.</p>
             <p class="decider-switch-rule">FIVB rule: teams change courts at 8 points of a 15-point final set.</p>
             <div class="decider-switch-score" id="deciderSwitchScore"></div>
-            <button class="btn btn-primary" id="confirmDeciderSwitch">Switch Sides</button>
+            <button class="btn btn-primary" id="confirmDeciderSwitch">Switch sides</button>
         </div>
     </div>
 
     <div id="returnToSetupModal" class="modal hidden">
         <div class="modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="returnToSetupModalTitle">
             <div class="confirm-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg></div>
-            <h2 id="returnToSetupModalTitle">Return to Setup?</h2>
-            <p class="confirm-subtitle">This deletes the match and its sheet. To keep them, use End Match Early instead.</p>
+            <h2 id="returnToSetupModalTitle">Return to setup?</h2>
+            <p class="confirm-subtitle">This deletes the match and its sheet. To keep them, use End match early instead.</p>
             <div class="confirm-score-summary" id="returnToSetupScoreSummary"></div>
             <div class="confirm-buttons">
                 <button class="btn btn-secondary" id="cancelReturnToSetup">Cancel</button>
-                <button class="btn btn-danger" id="confirmReturnToSetup">Return to Setup</button>
+                <button class="btn btn-danger" id="confirmReturnToSetup">Return to setup</button>
             </div>
         </div>
     </div>
 
     <div id="endModal" class="modal hidden">
         <div class="modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="endModalTitle">
-            <h2 id="endModalTitle">End Match Early</h2>
+            <h2 id="endModalTitle">End match early</h2>
             <div class="card-types end-types" role="group" aria-label="What happened">
                 <button type="button" class="card-pick" data-end="incomplete"><span>A team can’t continue<small>Too few players. It keeps its points and sets.</small></span></button>
                 <button type="button" class="card-pick" data-end="default"><span>A team forfeits<small>It didn’t come or refuses to play. It loses every set to zero.</small></span></button>
@@ -839,7 +862,7 @@
             <p id="endNote" class="sub-rule-note" role="status"></p>
             <div class="confirm-buttons">
                 <button class="btn btn-secondary" id="cancelEnd">Cancel</button>
-                <button class="btn btn-danger" id="confirmEnd" disabled>End Match</button>
+                <button class="btn btn-danger" id="confirmEnd" disabled>End match</button>
             </div>
         </div>
     </div>
@@ -862,14 +885,14 @@
             <p class="confirm-subtitle">Serve already follows the score automatically. Switch the serving team anyway?</p>
             <div class="confirm-buttons">
                 <button class="btn btn-secondary" id="cancelServeSwitch">Cancel</button>
-                <button class="btn btn-primary" id="confirmServeSwitch">Switch Serve</button>
+                <button class="btn btn-primary" id="confirmServeSwitch">Switch serve</button>
             </div>
         </div>
     </div>
 
     <div id="historyModal" class="modal hidden">
         <div class="modal-content history-modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
-            <h2 id="historyModalTitle">Match History</h2>
+            <h2 id="historyModalTitle">Match history</h2>
             <!-- tabindex="0" makes this scroller keyboard-reachable; role+label stop it being an
                  unnamed tab stop that a screen reader announces as a bare "group". -->
             <div id="historyList" class="history-list" tabindex="0" role="region" aria-labelledby="historyModalTitle"></div>
@@ -879,7 +902,7 @@
 
     <div id="sheetModal" class="modal hidden">
         <div class="modal-content sheet-modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="sheetModalTitle">
-            <h2 id="sheetModalTitle">Match Sheet</h2>
+            <h2 id="sheetModalTitle">Match sheet</h2>
             <div class="sheet-scroll" tabindex="0" role="region" aria-labelledby="sheetModalTitle">
                 <div class="sheet-fields">
                     <label class="feedback-label">Competition <input type="text" data-sheet-info="competition" autocomplete="off"></label>
@@ -899,7 +922,7 @@
 
     <div id="changelogModal" class="modal hidden">
         <div class="modal-content changelog-modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
-            <h2 id="changelogModalTitle">What's New</h2>
+            <h2 id="changelogModalTitle">What's new</h2>
             <!-- See #historyList above: tabindex makes it reachable, role+label make it named. -->
             <div id="changelogList" class="changelog-list" tabindex="0" role="region" aria-labelledby="changelogModalTitle"></div>
             <button class="btn btn-secondary" id="closeChangelog">Close</button>
@@ -911,7 +934,7 @@
             <h2 id="settingsModalTitle">Settings</h2>
 
             <div class="settings-scroll">
-                <h3 class="settings-section">Match Rules</h3>
+                <h3 class="settings-section">Match rules</h3>
                 <p id="settingsRuleNote" class="settings-note hidden">Match in progress — rule changes apply to the next match.</p>
                 <div class="settings-grid">
                     <label for="setTimeoutDuration">Timeout duration (sec)</label>
@@ -940,6 +963,9 @@
 
                 <h3 class="settings-section">App</h3>
                 <div class="settings-grid">
+                    <label for="setClassicUi" id="setClassicUiLabel" class="hidden">Original look</label>
+                    <input type="checkbox" class="switch hidden" id="setClassicUi" data-setting="classicUi">
+
                     <label for="setSound">Whistle sounds</label>
                     <input type="checkbox" class="switch" id="setSound" data-setting="sound">
 
@@ -952,7 +978,7 @@
             </div>
 
             <div class="settings-buttons">
-                <button class="btn btn-secondary" id="resetSettings">Reset to Defaults</button>
+                <button class="btn btn-secondary" id="resetSettings">Reset to defaults</button>
                 <button class="btn btn-primary" id="closeSettings">Done</button>
             </div>
         </div>
@@ -960,7 +986,7 @@
 
     <div id="feedbackModal" class="modal hidden">
       <div class="modal-content feedback-modal-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="feedbackModalTitle">
-        <h2 id="feedbackModalTitle">Send Feedback</h2>
+        <h2 id="feedbackModalTitle">Send feedback</h2>
         <form id="feedbackForm" novalidate>
           <div class="feedback-scroll">
             <div class="feedback-field">
@@ -997,9 +1023,11 @@
 
     <div id="appNotice" class="app-notice"><span id="appNoticeText"></span><button type="button" id="appNoticeUndo" class="app-notice-btn hidden">Undo</button><button type="button" id="appNoticeClose" class="app-notice-btn" aria-label="Dismiss">&times;</button></div>
     <div id="appLive" class="sr-only" role="status" aria-live="polite"></div>
-    <footer class="credits">v4.37 | Created by Menon Pranto</footer>
+    <footer class="credits">v5.0 | Created by Menon Pranto</footer>
 
     <script src="app.js"></script>
+    <!-- For one load after the update this page runs with the previous app.js, which has no switch: stay original. -->
+    <script>if (typeof applyUi !== 'function') document.getElementById('courtCss').media = 'not all';</script>
     <script>
       // ── Stale-cache safety net ───────────────────────────────────────────────────────
       // index.html is served network-first but app.js cache-first, so a returning client can

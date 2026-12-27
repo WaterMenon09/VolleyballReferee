@@ -3,13 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#071545">
+<meta name="theme-color" content="#10292d">
 <title>Volleyball Timeouts and Technical Timeouts | SpikeSheet</title>
 <meta name="description" content="Regular timeouts vs. automatic technical timeouts in volleyball: how many each team gets, how long they last, and why the deciding set usually has none.">
 <link rel="canonical" href="https://watermenon09.github.io/VolleyballReferee/guides/timeouts-and-technical-timeouts.html">
 <link rel="icon" type="image/png" href="../icons/volleyball.png">
-<link rel="preload" href="../fonts/display-800.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="../fonts/body-400.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="SpikeSheet">
 <meta property="og:url" content="https://watermenon09.github.io/VolleyballReferee/guides/timeouts-and-technical-timeouts.html">
@@ -36,7 +34,7 @@
       "author": { "@type": "Person", "name": "Menon Pranto" },
       "publisher": { "@type": "Person", "name": "Menon Pranto" },
       "datePublished": "2026-09-02",
-      "dateModified": "2026-09-02",
+      "dateModified": "2026-12-27",
       "image": "https://watermenon09.github.io/VolleyballReferee/icons/social-card.png",
       "mainEntityOfPage": {
         "@type": "WebPage",
@@ -75,6 +73,20 @@
 }
 </script>
 <link rel="stylesheet" href="../styles.css">
+<!-- The same look as the app. This script is a copy of the one in index.html; a test compares them. -->
+<link rel="stylesheet" href="../court.css" media="screen" id="courtCss">
+    <script>
+      try {
+        (function () {
+          var get = function (k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } };
+          var match = get('vb-match-state').state || {};
+          if (get('vb-settings').classicUi || (match.matchStarted && !match.matchOver && !match.courtUi)) {
+            document.getElementById('courtCss').media = 'not all';
+            document.querySelector('meta[name="theme-color"]').content = '#071545';
+          }
+        })();
+      } catch (e) {}
+    </script>
 <!-- Google tag. NOTE the automatic page_view is deliberately LEFT ON here. index.html sets
      send_page_view: false because app.js sends virtual pageviews for the SPA's five screens;
      app.js is not loaded on this page, so copying that flag would record zero pageviews. -->

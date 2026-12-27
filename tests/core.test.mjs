@@ -7,133 +7,8 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import vm from 'node:vm';
 import { play, undo as undoRules, canUndo } from './rules.mjs';
-
-const SOURCE = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-
-function stubElement() {
-    const props = {};
-    const classes = new Set(['hidden']);
-    const classList = {
-        add: c => classes.add(c),
-        remove: c => classes.delete(c),
-        contains: c => classes.has(c),
-        toggle: (c, force) => ((force ?? !classes.has(c)) ? classes.add(c) : classes.delete(c))
-    };
-    return new Proxy(function () {}, {
-        get(_, key) {
-            if (key === 'classList') return classList;
-            if (key === 'then') return undefined;
-            if (key === 'length') return 0;
-            if (key === Symbol.toPrimitive) return () => '';
-            if (key === Symbol.iterator) return function* () {};
-            if (key === 'querySelectorAll' || key === 'getClientRects') return () => [];
-            if (key === 'style' || key === 'dataset') return (props[key] ??= { setProperty() {} });
-            if (key in props) return props[key];
-            if (['value', 'textContent', 'innerHTML'].includes(key)) return '';
-            return stubElement();
-        },
-        set(_, key, value) { props[key] = value; return true; },
-        apply: () => stubElement()
-    });
-}
-
-// Boots the app against `store`. Booting twice on one store is a page reload.
-function boot(store = {}) {
-    const byId = {};
-    const window = {
-        document: {
-            getElementById: id => (byId[id] ??= stubElement()),
-            querySelector: () => stubElement(),
-            querySelectorAll: () => [],
-            createElement: stubElement,
-            createDocumentFragment: stubElement,
-            addEventListener() {},
-            documentElement: stubElement(),
-            body: stubElement(),
-            visibilityState: 'visible'
-        },
-        localStorage: {
-            getItem: k => store[k] ?? null,
-            setItem: (k, v) => { store[k] = String(v); },
-            removeItem: k => { delete store[k]; }
-        },
-        location: { hostname: 'localhost', hash: '', search: '', pathname: '/', origin: 'http://localhost', href: 'http://localhost/' },
-        history: { replaceState() {} },
-        navigator: {},
-        addEventListener() {},
-        scrollTo() {},
-        matchMedia: () => ({ matches: false, addEventListener() {} }),
-        getComputedStyle: () => ({ getPropertyValue: () => '#112233' }),
-        setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
-        requestAnimationFrame() {},
-        CSS: { supports: () => false },
-        console, performance, URL, URLSearchParams, TextEncoder, TextDecoder, btoa, atob
-    };
-    window.window = window.self = window;
-    const context = vm.createContext(window);
-    vm.runInContext(SOURCE, context);
-    const run = code => vm.runInContext(code, context);
-    return { run, store, byId, window, state: run('state') };
-}
-
-const ALPHA = Array.from({ length: 12 }, (_, i) => String(i + 1));  // libero 12
-const BRAVO = Array.from({ length: 12 }, (_, i) => String(i + 21)); // libero 32
-
-// Starts a match the way the app does: setup values, then confirmed starting lineups.
-function startMatch({ sets = 5, settings = {}, rotation = true, store, alpha } = {}) {
-    const app = boot(store);
-    Object.assign(app.run('settings'), settings);
-    Object.assign(app.state, {
-        team1Name: 'Alpha', team2Name: 'Bravo',
-        team1Players: [...ALPHA], team2Players: [...BRAVO],
-        team1Libero: '12', team2Libero: '32',
-        matchType: sets, setsToWin: Math.ceil(sets / 2), hasRotation: rotation
-    });
-    if (rotation) confirmLineups(app, false, alpha);
-    else app.run('beginMatch()');
-    return app;
-}
-
-// `alpha`: { position: jersey } to enter for Alpha instead of the usual six.
-function confirmLineups(app, isNewSet = true, alpha = {}) {
-    const setup = app.run('rotationSetupState');
-    setup.isNewSet = isNewSet;
-    for (const side of [1, 2]) {
-        const six = app.state[`team${side}Players`].slice(0, 6);
-        six.forEach((p, i) => { setup[`team${side}Rotation`][i + 1] = p; });
-    }
-    Object.assign(setup[`team${sideOf(app, 'Alpha')}Rotation`], alpha);
-    app.run('confirmRotationSetup()');
-}
-
-const sideOf = (app, name) => (app.state.team1Name === name ? 1 : 2);
-const point = (app, name, n = 1) => { for (let i = 0; i < n; i++) app.run(`addPoint(${sideOf(app, name)})`); };
-const undo = app => app.run('undoLastAction()');
-const server = app => app.state[`team${app.state.serving}Name`];
-const shown = (app, id) => !app.run(`document.getElementById('${id}')`).classList.contains('hidden');
-const noticeText = app => (app.run("document.getElementById('appNotice')").classList.contains('is-on')
-    ? app.run("document.getElementById('appNoticeText')").textContent : null);
-const oldSave = () => JSON.parse(readFileSync(new URL('./v4.32-save.json', import.meta.url), 'utf8'));
-const history = app => JSON.parse(app.store['vb-match-history'] || '[]');
-const nextSet = app => { app.run('closeSetBreakModal()'); if (app.state.hasRotation) confirmLineups(app); };
-const firstServe = (app, name) => app.run(`chooseFirstServe(${sideOf(app, name)})`);
-const winSet = (app, name) => { const set = app.state.currentSet; while (app.state.currentSet === set && !app.state.matchOver) point(app, name); };
-const plain = value => JSON.parse(JSON.stringify(value)); // vm objects have another realm's prototypes
-
-// Everything undo must put back. lastStartingRotation* is a convenience for the next lineup, not match state.
-function matchState(app) {
-    const { lastStartingRotation1, lastStartingRotation2, ...rest } = plain(app.state);
-    return rest;
-}
-
-// The same, with team A always on side 1, so states compare across side swaps.
-function byTeam(app) {
-    const flipped = app.state.team1OriginalId === 'B';
-    if (flipped) app.run('swapTeams()');
-    const seen = matchState(app);
-    if (flipped) app.run('swapTeams()');
-    return seen;
-}
+import { SOURCE, boot, ALPHA, BRAVO, startMatch, confirmLineups, sideOf, point, undo, server, shown, noticeText, oldSave, history, nextSet,
+    firstServe, winSet, plain, matchState, byTeam } from './harness.mjs';
 
 test('the team that did not serve first last set serves first in the next (FIVB 12.1.2)', () => {
     const app = startMatch();
@@ -764,6 +639,24 @@ test('share links bring back what was shared and refuse anything else', () => {
     assert.equal(load('A'.repeat(5000)).status, 'invalid');
     const rules = load(link('rules', { name: 'Juniors', matchType: 5, rules: { regularSetPoints: 900, timeoutsPerSet: 'x' } })).item.rules;
     assert.deepEqual([rules.regularSetPoints, rules.timeoutsPerSet], [50, 2], 'out of range is clamped, nonsense is the default');
+});
+
+test('sharing falls back to copying, and closing the share sheet copies nothing', async () => {
+    const outcome = async ({ share, clipboard, old = false }) => {
+        const app = boot(), copied = [];
+        const fail = name => async () => { throw Object.assign(new Error(name), { name }); };
+        if (share) app.window.navigator.share = share === 'ok' ? async () => {} : fail(share);
+        if (clipboard) app.window.navigator.clipboard = { writeText: clipboard === 'ok' ? async text => { copied.push(text); } : fail(clipboard) };
+        app.window.document.execCommand = () => { if (old) copied.push('old way'); return old; };
+        return [await app.run("shareOrCopy({ text: 'x' }, 'x')").catch(() => 'failed'), ...copied];
+    };
+    assert.deepEqual(await outcome({ share: 'ok', clipboard: 'ok' }), ['share']);
+    assert.deepEqual(await outcome({ share: 'AbortError', clipboard: 'ok' }), [null]);
+    assert.deepEqual(await outcome({ share: 'InvalidStateError', clipboard: 'ok' }), [null], 'a second tap while the sheet is open');
+    assert.deepEqual(await outcome({ share: 'NotAllowedError', clipboard: 'ok' }), ['clipboard', 'x']);
+    assert.deepEqual(await outcome({ clipboard: 'NotAllowedError', old: true }), ['clipboard', 'old way']);
+    assert.deepEqual(await outcome({ old: true }), ['clipboard', 'old way'], 'a plain http address has neither');
+    assert.deepEqual(await outcome({}), ['failed']);
 });
 
 test('stored settings outside their limits are brought back inside', () => {
@@ -1522,7 +1415,7 @@ test('a team that cannot continue keeps its points and sets, and the opponent ge
         endEarly(app, 'incomplete', 'Alpha');
         assert.deepEqual(setScores(app), [[25, 0], [0, 25], [alpha, bravoGets], [0, 25]]);
         assert.equal(app.state.matchOver, true);
-        assert.equal(heading(app), 'Bravo Wins!');
+        assert.equal(heading(app), 'Bravo wins!');
         assert.equal(history(app)[0].winner, 'Bravo');
     }
     const app = thirdSet(0, 0); // the opponent's last set can be the deciding one
@@ -1536,7 +1429,7 @@ test('a team that refuses to play or never comes loses every set to zero, whatev
     const app = thirdSet(20, 3);
     endEarly(app, 'default', 'Alpha');
     assert.deepEqual(setScores(app), [[0, 25], [0, 25], [0, 25]]);
-    assert.equal(heading(app), 'Bravo Wins!');
+    assert.equal(heading(app), 'Bravo wins!');
     assert.deepEqual([app.state[`team${sideOf(app, 'Alpha')}Sets`], app.state[`team${sideOf(app, 'Bravo')}Sets`]], [0, 3]);
 });
 
@@ -1546,7 +1439,7 @@ test('an abandoned match has no winner and keeps the score of the set being play
     point(app, 'Bravo', 4);
     endEarly(app, 'abandoned');
     assert.deepEqual(setScores(app), [[25, 0], [0, 25], [25, 14], [0, 4]]);
-    assert.equal(heading(app), 'No Winner');
+    assert.equal(heading(app), 'No winner');
     const { winner, sum } = sheet(app);
     assert.deepEqual([winner, sum.A.W, sum.B.W], [null, 2, 1], 'leading in a set is not winning it');
     assert.equal(history(app)[0].winner, null);
@@ -1583,7 +1476,7 @@ test('a match can be ended on the lineup screen, before set 1 too, and resuming 
     });
     early.run('showRotationSetup()');
     endEarly(early, 'default', 'Bravo', 'Did not come');
-    assert.deepEqual([setScores(early), heading(early), shown(early, 'firstServeModal')], [[[25, 0], [25, 0]], 'Alpha Wins!', false]);
+    assert.deepEqual([setScores(early), heading(early), shown(early, 'firstServeModal')], [[[25, 0], [25, 0]], 'Alpha wins!', false]);
     assert.deepEqual(sheet(early).sets.map(set => set.open), [false, false, false], 'points nobody used are crossed out');
     assert.deepEqual(sheet(early).remarks, ['Set 1, B 0:0: in default, every set lost to zero (FIVB 6.4). Reason: Did not come']);
 
@@ -1637,7 +1530,7 @@ test('a match ended early looks the same after a reload, and can still be resume
     assert.match(result(app), /Set 3, 20–14[^<]*Alpha can’t continue: Injury/);
     const reloaded = boot(app.store);
     reloaded.run('restoreSavedMatch()');
-    assert.equal(heading(reloaded), 'Bravo Wins!');
+    assert.equal(heading(reloaded), 'Bravo wins!');
     const still = html => html.replace(/(<span id="ftDigit\d"[^>]*>)\d/g, '$1'); // counts up when live
     assert.equal(still(result(reloaded)), still(result(app)));
     undo(reloaded);
@@ -1648,7 +1541,7 @@ test('points a team was given are no comeback, and a set nobody played is no set
     const app = thirdSet(20, 14);
     endEarly(app, 'incomplete', 'Alpha');
     assert.equal(app.run('biggestComeback(state.setHistory)').deficit, 0);
-    const card = app.run("buildMatchStoryCards().find(c => c.eyebrow === 'Total Rallies')");
+    const card = app.run("buildMatchStoryCards().find(c => c.eyebrow === 'Total rallies')");
     assert.deepEqual([card.value, card.detail], ['84', '3 sets played']);
 });
 

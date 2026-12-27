@@ -10,7 +10,7 @@
 
 **[https://watermenon09.github.io/VolleyballReferee/](https://watermenon09.github.io/VolleyballReferee/)**
 
-![The SpikeSheet homepage: the headline "The volleyball scoresheet that knows the rules" above a live scoreboard replaying the end of a deciding set between the MSBY Black Jackals and the Schweiden Adlers](screenshots/homepage.webp)
+![The SpikeSheet homepage: the headline "The volleyball scoresheet that knows the rules" above a volleyball court that replays the end of a deciding set between the MSBY Black Jackals and the Schweiden Adlers, with both line-ups](screenshots/homepage.webp)
 
 Opening the app with no match in progress shows this page. If a match *is* in progress, the app
 goes straight back to it — the homepage never gets in the way of a live game.
@@ -41,7 +41,7 @@ goes straight back to it — the homepage never gets in the way of a live game.
 - **Drag-and-drop** - Drag players from the palette or swap filled slots directly
 - **Repeat previous rotation** - One-tap button to reuse the previous set's starting rotation per team
 - **Automatic rotation** - Players rotate clockwise on side-out
-- **Position display** - Visual 6-position grid (4-3-2 / 5-6-1 format)
+- **Position display** - Both teams on one court, facing each other over the net, and the players walk one place on a side-out
 - **Captain indicator** - Underlined jersey number for team captain
 - **First serve** - Asked before set 1 and the deciding set, alternates in between; a volleyball icon shows which team served first
 
@@ -65,7 +65,7 @@ goes straight back to it — the homepage never gets in the way of a live game.
 ### Match Results
 
 - **Final summary** - Set scores with total points across all sets
-- **Lead-margin charts** - Per-set score progression chart for both teams; trailing team dimmed at each segment
+- **Lead charts** - Who was ahead after every rally of a set, and by how much
 - **Match sheet** - Print the match on one A4 page, laid out like the international scoresheet, or save it as a PDF; not an official FIVB form
 - **Export** - Every action of the match as CSV or JSON
 - **Match history** - The last 50 results, with the match sheets of the newest 20
@@ -78,6 +78,7 @@ goes straight back to it — the homepage never gets in the way of a live game.
 - **Team swap** - Switch sides with all data preserved, including undo history
 - **Set break timer** - 3-minute break timer between sets
 - **Responsive design** - Works on desktop, tablet, and mobile devices
+- **Two looks** - The new one from v5.0, or the original, with a switch in Settings
 
 ## Installation
 

@@ -57,7 +57,7 @@ jobs:
 
       # Minify ONLY the deployed artifact. The repo deliberately has no build system --
       # `open index.html` must keep working from plain source, and no dependency may enter
-      # local dev -- so this rewrites app.js/styles.css in the runner's checkout and commits
+      # local dev -- so this rewrites app.js and both stylesheets in the runner's checkout and commits
       # nothing. Source stays readable; only the bytes GitHub Pages serves are minified.
       # Measured on v4.26: app.js 196->94 KB, styles.css 124->70 KB (41.6 KB off gzipped).
       #
@@ -70,6 +70,7 @@ jobs:
         run: |
           npx --yes esbuild@0.28.2 app.js     --minify --allow-overwrite --outfile=app.js
           npx --yes esbuild@0.28.2 styles.css --minify --allow-overwrite --outfile=styles.css
+          npx --yes esbuild@0.28.2 court.css  --minify --allow-overwrite --outfile=court.css
 
       # Fail the deploy rather than publish a broken bundle. Three separate things are
       # checked, and each catches a failure the others cannot:
@@ -79,10 +80,10 @@ jobs:
       #     A minify step that silently no-ops would then ship 196 KB again, permanently, behind
       #     a VERSION bump telling every returning client to re-download it — green deploy, and
       #     the only symptom is a Lighthouse score nobody re-measures. Ceilings sit between the
-      #     minified size and the source size (94/196 KB and 70/124 KB) with room to grow.
+      #     minified size and the source size with room to grow.
       #  2. GLOBALS. app.js is a plain script, so its top-level declarations ARE the globals,
-      #     and index.html's stale-cache fallback probes two of them BY NAME
-      #     (`window.showScreen`, `window.startMatch`). esbuild does not rename them today, but
+      #     and index.html probes three of them BY NAME
+      #     (`window.showScreen`, `window.startMatch`, `window.applyUi`). esbuild does not rename them today, but
       #     a future flag or version could — and the file would still parse, so `node --check`
       #     alone cannot catch it. The app would just silently misbehave.
       #  3. RULE ORDER. `prefers-reduced-motion` must stay the LAST rule in styles.css.
@@ -92,13 +93,13 @@ jobs:
       #     appended after the block false-PASSES while the invariant is actually broken.
       - name: Verify minified output
         run: |
-          for f in app.js:160000 styles.css:95000; do
+          for f in app.js:160000 styles.css:95000 court.css:65000; do
             n="${f%:*}"; max="${f#*:}"; got=$(wc -c < "$n")
             [ "$got" -lt "$max" ] || { echo "::error::$n looks unminified: $got bytes (expected < $max)"; exit 1; }
           done
 
           node --check app.js
-          for id in showScreen startMatch trackScreen renderFinalScore endMatch; do
+          for id in showScreen startMatch trackScreen renderFinalScore endMatch applyUi; do
             grep -q "function $id" app.js || { echo "::error::minify dropped global: $id"; exit 1; }
           done
 
@@ -110,7 +111,7 @@ jobs:
             const r=s.slice(j).trim();
             if(r){console.log("::error::prefers-reduced-motion is no longer the LAST rule in styles.css; "+r.length+" bytes follow it");process.exit(1)}'
 
-          echo "minified: app.js $(wc -c < app.js) B, styles.css $(wc -c < styles.css) B"
+          echo "minified: app.js $(wc -c < app.js) B, styles.css $(wc -c < styles.css) B, court.css $(wc -c < court.css) B"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5

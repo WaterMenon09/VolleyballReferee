@@ -35,7 +35,7 @@ protection rule names the new one.
 
 ### The deploy minifies; the repo does not (v4.27)
 
-**`app.js` and `styles.css` are minified in CI, in the runner's checkout only** — nothing is
+**`app.js`, `styles.css` and `court.css` are minified in CI, in the runner's checkout only** — nothing is
 committed and no dependency enters local dev (figures: `CHANGELOG.md` v4.27/v4.29). **Do not
 "simplify" this into a committed build output or a repo-level toolchain** — that is the maintenance
 cost the vanilla-JS, no-build-step decision exists to avoid.
@@ -46,11 +46,12 @@ cost the vanilla-JS, no-build-step decision exists to avoid.
   `~/.npm` — **never `npm install` in the repo root**: the deploy ships `path: '.'`, so
   `node_modules/` would be published. Rationale: the comment above `Minify deployed assets`.
 - **`Verify minified output` is a release gate** (size, globals, rule order; rationale in the
-  comment above that step). Minified `app.js` must stay < 160,000 B and `styles.css` < 95,000 B;
-  guide CSS lives in `styles.css` and spends that budget, so on "looks unminified" after real
+  comment above that step). Minified `app.js` must stay < 160,000 B, `styles.css` < 95,000 B and `court.css` < 65,000 B;
+  guide CSS lives in both stylesheets and spends that budget, so on "looks unminified" after real
   growth, raise the ceiling deliberately. `index.html`'s stale-cache net probes
-  `window.showScreen`/`window.startMatch` by name — never rename them.
-- **The minify step is a hardcoded filename list** and the gate checks only those two outputs, so
+  `window.showScreen`/`window.startMatch` by name, and a line after `app.js` probes `applyUi` — never
+  rename them.
+- **The minify step is a hardcoded filename list** and the gate checks only those three outputs, so
   **neither detects a new asset left unminified.** A new deployed `.js`/`.css` file goes in **both**
   that step and `APP_SHELL`. The `guides/*.html` pages deliberately add none.
 - **`index.html` and `sw.js` are deliberately NOT minified** — inline-script risk outweighs the
@@ -59,7 +60,7 @@ cost the vanilla-JS, no-build-step decision exists to avoid.
   `simulate`:** it is a model, invented an LCP problem, varies between identical builds, and is
   near-blind to CLS (figures: `CHANGELOG.md` v4.27/v4.28).
 - **A change to what the deploy emits still needs the `sw.js` VERSION bump**, even with no source
-  change — `app.js`/`styles.css` are cache-first, so returning clients would keep the old bytes.
+  change — `app.js` and the stylesheets are cache-first, so returning clients would keep the old bytes.
 
 ### Release checklist
 
@@ -88,7 +89,7 @@ are correct:
   OG/Twitter and JSON-LD in `index.html` and `guides/*.html`; `sitemap.xml`; `robots.txt`), as do
   `github.com/watermenon09/VolleyballReferee` links. "Finishing the rename" breaks links and unfurls.
 - **Every `localStorage` key keeps its `vb-` prefix** (`vb-settings`, `vb-match-state`,
-  `vb-match-history`, `vb-team-colors`, `vb-install-dismissed`, `vb-saved-teams`, `vb-rule-presets`); renaming one silently wipes users'
+  `vb-match-history`, `vb-team-colors`, `vb-install-dismissed`, `vb-saved-teams`, `vb-rule-presets`, `vb-new-look-seen`); renaming one silently wipes users'
   data or re-shows the one-time iOS install banner. Never rebrand a storage key. `vb-match-state` is
   also hard-coded in `index.html`'s `<head>` entry gate, independently of `STORAGE_KEY`.
 - **The `vbref-` SW cache prefix stays** — it is internal, and `sw.js`'s cleanup filters on
@@ -96,19 +97,21 @@ are correct:
 
 ## Architecture
 
-A single-page vanilla JS app (three source files plus PWA support files), plus static pages outside
+A single-page vanilla JS app (four source files plus PWA support files), plus static pages outside
 the SPA:
 
 - `index.html` — all app markup; five screens toggled via the `hidden` class. Its inline `<style>`
-  (entry-gate rule) and four inline logic scripts (entry gate, gtag config, stale-cache net, SW
-  registration) are deliberate exceptions to the next two lines
-- `styles.css` — all other styling, app **and** guides
+  (entry-gate rule, `.court-only`) and its inline logic scripts (entry gate, first-paint look, gtag config,
+  `applyUi` check, stale-cache net, SW registration) are deliberate exceptions to the next lines
+- `styles.css` — the base layout and the **original** look, app **and** guides
+- `court.css` — the **default** look since v5.0, on top of `styles.css`, app **and** guides (see "The two looks")
 - `app.js` — all app logic; one classic script, no modules
 - `manifest.webmanifest` — relative `start_url`/`scope` (`"./"`), so it works under the
   `/VolleyballReferee/` subpath and locally
-- `sw.js` — service worker; `fonts/` — self-hosted woff2 (Big Shoulders Display, Saira Semi
-  Condensed), all in `APP_SHELL`
-- `icons/` — app icon, `result-screen.webp` (homepage, precached), `social-card.png` (unfurls only)
+- `sw.js` — service worker; `fonts/` — self-hosted woff2 (Archivo for `court.css`; Big Shoulders Display and
+  Saira Semi Condensed for the original look and the match sheet), all in `APP_SHELL`
+- `icons/` — app icon, `result-screen.webp` and `result-court.webp` (homepage, one for each look,
+  precached), `social-card.png` (unfurls only)
 - `guides/` — static rules pages (hub + one per topic) on `../styles.css`, **without** `app.js`, so
   their gtag keeps its automatic page_view — never copy `index.html`'s `send_page_view: false`
 - `robots.txt` (inert at the subpath; read its header before adding a directive), `sitemap.xml`
@@ -313,8 +316,8 @@ Teams hold a permanent colour identity, 'A' or 'B', whose colours live in `--tea
 `--team2-color` (setup pickers, persisted in `vb-team-colors`). `state.team1OriginalId` /
 `team2OriginalId` record which identity each side holds across swaps; `updateTeamColors()` and
 `updateRotationSetupColors()` apply colours by `originalId`, never by side. `updateTeamColors()`
-also writes side-mapped `--side1-rgb/--side2-rgb/--side1-ink/--side2-ink` on `:root` (ink turns
-dark navy above luminance 0.62), consumed via `.team.team1/.team.team2 { --side-rgb; --side-ink }`.
+also writes side-mapped `--side1-rgb/--side2-rgb/--side1-ink/--side2-ink` on `:root` (`inkFor()`: dark
+navy above luminance 0.62 in the original look, white wherever it reaches 3:1 in the new one), consumed via `.team.team1/.team.team2 { --side-rgb; --side-ink }`.
 
 ### Side-swap vs. team-swap
 
@@ -359,6 +362,43 @@ it a visit just before a release stored the OLD `app.js` under the new version f
 Navigations are network-first, but a saved copy wins after 3 s (weak Wi-Fi hangs instead of failing);
 other same-origin assets are cache-first;
 cross-origin requests (Analytics) are not intercepted and fail silently offline (acceptable).
+
+### The two looks (v5.0)
+
+`court.css` loads after `styles.css` and restyles everything; the switch turns that one file on or off through the
+`media` attribute of `#courtCss` (`'screen'` or `'not all'`). Same HTML, same `app.js`. **Check every visible change
+in both looks** (Settings > Original look).
+
+- **`classicOn()` is the only rule:** the setting, or a live match without `state.courtUi` (begun before v5.0).
+  `applyUi()` applies it. The first-paint script in `index.html` and in all six guides is the same rule written again,
+  so the page does not flash: change all of them together; `tests/look.test.mjs` compares them.
+- **Selectors in `court.css` repeat those in `styles.css` on purpose:** equal weight, later file wins. It also beats
+  every `@media` rule in `styles.css`, so anything restyled there needs its own responsive values there.
+- **`!important` only** where `app.js` writes a colour inline or `styles.css` already uses it. Never on motion: the
+  reduced-motion block in `styles.css` must keep winning.
+- **`.court-only` marks elements for the new look alone.** `index.html` hides them inline and `court.css` lifts it.
+  Guides lack that inline rule, so never use the class there. In `app.js`, wrap such markup in `courtOnly()`, which
+  returns nothing on a cached page from before v5.0. It is a `const`: never call it while the file loads.
+- **A team colour is a fill or a swatch, never text.** `inkFor()` promises only 3:1 on it in the new look, so words
+  there are bold and at least 19px.
+- **The court is `display: contents`:** `.team` and `.vs-container` have no box; `.team::before` paints a team's
+  half, and everything sits in the grid of `.current-set`. Put no child elements in `.btn-score`.
+- **Some breakpoints are in `em`,** where columns would collide with the browser's text enlarged. Test those with the
+  browser's own text size (`--blink-settings=defaultFontSize=32`): a `font-size` on `html` does not move them.
+- **Names over 40 characters get `.long-name`,** smaller on small phones: otherwise they push the +1 buttons off the screen.
+- **On phones the court is pinned and the panel below slides over it.** It needs `--court-h` (a `ResizeObserver` in
+  `init()`), and `overflow: visible` on `body`, or `position: sticky` stops working.
+- **`walkTiles()` is the rotation.** `walkStep()` wants five of six places to match a one-place shift, not six: the
+  libero often comes off on the same side-out. The homepage demo uses `walkTiles()` too.
+- **Archivo is not preloaded, on purpose:** it delayed the first screen by 0.17 s (devtools throttling). The `Narrow`
+  font face stands in for it, so the headline breaks the same way before it arrives.
+- **The match sheet never changes with the look:** no `.ms` layout rules in `court.css`, and `media="screen"` keeps
+  it out of every print. It is drawn inside `.modal-content`, so a rule there for `p` or another plain tag must exclude
+  `.ms *`: `drawSheet()` measures the sheet on screen, and a taller one prints smaller.
+- **The one-time notice waits for a free toast** (`applyUi()`): another message may be the only warning that a match was
+  not kept.
+- **To put everyone back on the original,** make `classicOn()` and the seven first-paint scripts answer "original"
+  and bump `sw.js`. Changing the default does not work: `saveSettings()` stores every key.
 
 ### Design tokens (v4.10)
 
@@ -590,10 +630,9 @@ match always wins and routes to its own screen exactly as before.
   `guides/*.html` page has its own single `.guide-h1`).
 - **`.home` needs `overflow: clip` on BOTH axes.** `.home-court` is deliberately oversized so its
   drift cannot expose an edge; with `overflow-x` alone it inflated document height.
-- **The desktop demo bleed targets `.demo-widget`, not `#homeDemoRoot`.** The widget carries its
-  own `max-width: 700px; margin: 0 auto`, which silently re-centres it inside the full-bleed rail
-  and cancels the effect. It is intentionally uncapped on ultra-wide: capping produces an awkward
-  small gap instead of a clean bleed.
+- **`.home-demo-rail .demo-widget { max-width: none; }` keeps the original look's demo in line with the headline.** The
+  widget's own `max-width: 700px; margin: 0 auto` would centre it. Up to v4.37 it ran past the right edge on wide
+  screens, which read as a mistake.
 - **FAQ `summary` is `display: block`, not flex.** As a flex container the question text became an
   anonymous flex item with `min-width: auto`, so it could not shrink below its longest word and
   overflowed at 320px. The chevron is positioned out of flow.
@@ -637,10 +676,11 @@ exposing one global: `window.homeDemo = { init, start, pause }`.
   The numbers are measured and the 419px breakpoint is derived (arithmetic in the comment above
   the rule). Anything that changes the widget's height — team names in `SCRIPT`, `.demo-panel`
   padding, `--sp-3`/`--sp-4`, the border, the `@container (max-width: 360px)` query — means
-  re-measuring over HTTP and re-checking CLS with `--throttling-method=devtools`.
+  re-measuring over HTTP and re-checking CLS with `--throttling-method=devtools`. That is the original look;
+  in the new one `#homeDemoRoot` fills what is left of the first screen instead.
 - **Isolation is the contract, and a reviewer greps for breaches.** It never reads or writes
   `state`, never calls `addPoint`/`updateDisplay`/`saveState`/`trackScreen`/`track`, never touches
-  storage, and **every class it creates or queries is `demo-` prefixed** so app restyles and demo
+  storage, and **every class it creates or queries is `demo-` prefixed** (plus `court-only`) so app restyles and demo
   restyles cannot collide in either direction. It renders only inside the root passed to `init()`.
 - **`showScreen()` owns its lifecycle:** lazily `init()`-ed the first time `#home` is shown
   (`init()` is idempotent, so a user who never sees home never builds its DOM) and `pause()`-d on
@@ -749,7 +789,8 @@ Safari's, so a link opened in Safari cannot reach it.
   the top it covered `#undoPoint`. Two exceptions (v4.33, when undo began using it mid-rally): while a
   modal is open it stays at the top, since phone modals are bottom sheets and it hid their buttons;
   and on a sideways phone it sits in the app bar between the logo and the buttons (fixed insets,
-  sized for three buttons), since the bottom strip there is the +1 Point buttons. When focus leaves the toast, `noticeFocusFallback()` hands it to an open modal's `.modal-content` first
+  sized for three buttons), since the bottom strip there is the +1 Point buttons. All of that is the original look: `court.css` keeps the
+  toast at the top everywhere, clear of the +1 buttons. When focus leaves the toast, `noticeFocusFallback()` hands it to an open modal's `.modal-content` first
   — the toast floats above modals, so focus left on `<body>` would escape the dialog's trap.
 - The homepage FAQ answer "Where does my match data go?" and its JSON-LD mention saved teams and
   share links — keep them verbatim-equal.
@@ -807,13 +848,13 @@ Static HTML on `../styles.css`; they never load `app.js` (local-dev and APP_SHEL
 - **Guide copy states what the app enforces** (substitution pair lock and entry cap, libero
   exemption, technical timeouts at 8/16 skipped in the decider, configurable timeouts). When that
   logic changes in `app.js`, re-check the guide's prose **and** its FAQ JSON-LD.
-- **`styles.css` is also their stylesheet:** they use `.app-bar`, `.app-brand`, `.eyebrow`, `.btn`
+- **`styles.css` and `court.css` are also their stylesheets:** they use `.app-bar`, `.app-brand`, `.eyebrow`, `.btn`
   and `.btn-primary` plus the base `html`/`body` rules (none of `.home-wrap`/`.home-card`), so a
   change to any of those restyles all six pages.
 
 ## Code Review Checklist
 
-Every code review for this repo **must** verify UI across all of these viewports:
+Every code review for this repo **must** verify UI across all of these viewports, in both looks:
 
 | Viewport | Dimensions |
 |---|---|

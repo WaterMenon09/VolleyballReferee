@@ -88,6 +88,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     sound: true,
     vibration: true,
     keepAwake: true,
+    classicUi: false,         // the look from before v5.0: see classicOn()
     // v4.31 setup default: the format radio's last choice, so a Best-of-5 preset survives a
     // reload. NOT a rule (absent from RULE_KEYS): state.matchType still comes from the radio.
     matchType: 3
@@ -138,7 +139,7 @@ const TEAM_PLAYERS_MAX = 30;
 const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
 const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
 
-const APP_VERSION = 'v4.37';
+const APP_VERSION = 'v5.0';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -146,6 +147,17 @@ const APP_VERSION = 'v4.37';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v5.0',
+        date: 'Dec 27, 2026',
+        changes: [
+            'SpikeSheet has a new look. The scoreboard is now the court itself: both teams face each other over the net, and the players walk one place round on every side-out.',
+            'Prefer the old one? Turn on Original look in Settings. A match that was already running keeps the original until it ends.',
+            'On a phone, the score, the court and both +1 buttons fit on one screen, with bigger numbers and bigger places to tap.',
+            'The result screen opens in the winner’s colour, and new charts show who was ahead and by how much.',
+            'Fixed: sharing a result, a team or a set of rules now copies the text when the browser can’t share or copy the usual way.'
+        ]
+    },
     {
         version: 'v4.37',
         date: 'Dec 27, 2026',
@@ -326,7 +338,8 @@ const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';
 const ANALYTICS_DISABLED = (() => {
     try {
         const h = location.hostname;
-        return location.protocol === 'file:' || h === 'localhost' || h === '127.0.0.1' || h === '::1';
+        return location.protocol === 'file:' || h === 'localhost' || h === '127.0.0.1' || h === '::1'
+            || /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(h); // a phone opening this computer over Wi-Fi
     } catch (_) { return false; }
 })();
 
@@ -497,6 +510,7 @@ function showScreen(name) {
     // app-bar top padding, both wrong for a full-width homepage — CSS collapses .container
     // on home rather than restructuring the markup the other four screens live in.
     document.body.dataset.screen = name;
+    applyUi(); // a match from before v5.0 may just have ended
     // The demo owns real timers and an IntersectionObserver, so showScreen() owns its
     // lifecycle: lazily built the first time #home is shown (init() is idempotent, so
     // re-showing home is free, and a user who never sees home never builds its DOM), and
@@ -601,6 +615,40 @@ function releaseWakeLock() {
     _wakeLock = null;
 }
 function matchIsLive() { return state.matchStarted && !state.matchOver; }
+
+// ── The two looks (v5.0) ──
+// court.css restyles the whole app and guides; the original look is styles.css alone. A match saved before
+// v5.0 has no courtUi and keeps the original until it ends. index.html applies the same rule before first paint.
+// A cached page from before v5.0 has no court.css, so it is always the original.
+const classicOn = () => !document.getElementById('courtCss') || settings.classicUi || (matchIsLive() && !state.courtUi);
+const NEW_LOOK_KEY = 'vb-new-look-seen';
+let _tellNewLook = false; // set in init(), for someone who used the app before v5.0
+function newLookTold() {
+    _tellNewLook = false;
+    try { localStorage.setItem(NEW_LOOK_KEY, '1'); } catch (_) {}
+}
+function applyUi() {
+    const css = document.getElementById('courtCss'), classic = classicOn();
+    if (!css) return; // the page is older than this file
+    css.media = classic ? 'not all' : 'screen';
+    document.querySelector('meta[name="theme-color"]').content = classic ? '#071545' : '#10292d';
+    updateTeamColors();
+    // Never over another message: it may be the only warning that a match was not kept. The next screen asks again.
+    if (classic || !_tellNewLook || _pendingShare !== null || document.getElementById('appNotice').classList.contains('is-on')) return;
+    newLookTold();
+    showNotice('SpikeSheet has a new look. The original is in Settings.', () => {
+        chooseLook(true);
+        track('settings_changed', { setting: 'classicUi', value: 'true' });
+    });
+}
+function chooseLook(classic) {
+    newLookTold();
+    settings.classicUi = classic;
+    saveSettings();
+    if (matchIsLive()) { state.courtUi = true; saveState(); }
+    applyUi();
+    syncSettingsInputs();
+}
 
 function getDisplayMode() {
     try {
@@ -843,7 +891,7 @@ function syncSettingsInputs() {
     document.querySelectorAll('#settingsModal [data-setting]').forEach(input => {
         const key = input.dataset.setting;
         if (input.type === 'checkbox') {
-            input.checked = !!settings[key];
+            input.checked = key === 'classicUi' ? classicOn() : !!settings[key];
         } else {
             // `?? ''` explicitly: substitutionsPerSet is the first setting that can be null,
             // and an empty field is what "unlimited" looks like. Don't rely on the DOM's
@@ -877,6 +925,7 @@ function onSettingChange(input) {
     const key = input.dataset.setting;
     if (input.type === 'checkbox') {
         settings[key] = !!input.checked;
+        if (key === 'classicUi') chooseLook(settings.classicUi);
         if (key === 'keepAwake') {
             if (settings.keepAwake && state.matchStarted && !state.matchOver) {
                 acquireWakeLock();
@@ -1073,8 +1122,9 @@ function initDragAndDrop() {
     }
 
     function createGhost(el) {
+        const { width, height } = el.getBoundingClientRect(); // on <body> the grid no longer sizes it
         ghost = el.cloneNode(true);
-        ghost.style.cssText = `position:fixed;pointer-events:none;z-index:9999;opacity:0.85;transform:scale(1.15);transition:none;`;
+        ghost.style.cssText = `width:${width}px;height:${height}px;position:fixed;pointer-events:none;z-index:9999;opacity:0.85;transform:scale(1.15);transition:none;`;
         document.body.appendChild(ghost);
     }
 
@@ -1214,6 +1264,7 @@ function applyTeamColors(c1, c2) {
     root.setProperty('--team2-rgb', hexToRgb(c2));
     document.getElementById('team1Color').value = c1;
     document.getElementById('team2Color').value = c2;
+    updateTeamColors();
     try { localStorage.setItem('vb-team-colors', JSON.stringify({ c1, c2 })); } catch (_) {}
     const clash = document.getElementById('colorClashNote');
     if (clash) {
@@ -1293,6 +1344,11 @@ function restoreSavedMatch() {
 
 function init() {
     loadSettings();
+    try {
+        _tellNewLook = !localStorage.getItem(NEW_LOOK_KEY)
+            && [SETTINGS_KEY, STORAGE_KEY, HISTORY_KEY, SAVED_TEAMS_KEY, 'vb-team-colors'].some(k => localStorage.getItem(k));
+    } catch (_) {}
+    if (!_tellNewLook) newLookTold();
     track('launch', { display_mode: getDisplayMode(), online: navigator.onLine });
     initWebVitals();
     window.addEventListener('appinstalled', () => {
@@ -1378,6 +1434,7 @@ function init() {
     document.getElementById('resetSettings').addEventListener('click', () => {
         settings = { ...DEFAULT_SETTINGS };
         saveSettings();
+        applyUi();
         syncSettingsInputs();
         setMatchTypeRadio(settings.matchType); // A3
         refreshPresetUI();
@@ -1416,6 +1473,16 @@ function init() {
     document.getElementById('subFixLineup')?.addEventListener('click', openLineupFix);
     [1, 2].forEach(team => document.getElementById(`firstServe${team}`)?.addEventListener('click', () => chooseFirstServe(team)));
     document.getElementById('cardsBtn')?.addEventListener('click', openCardModal);
+    // On phones court.css pins the court and slides the panel below over it. It needs the court's height, and a
+    // control the panel covers has to come back into view when the keyboard reaches it.
+    const court = document.querySelector('.current-set'), panel = document.querySelector('.point-timeline');
+    if (window.ResizeObserver) {
+        new ResizeObserver(() => court.parentElement.style.setProperty('--court-h', court.offsetHeight + 'px')).observe(court);
+    }
+    court.addEventListener('focusin', e => {
+        const covered = e.target.getBoundingClientRect().bottom - panel.getBoundingClientRect().top;
+        if (covered > 0 && e.target.matches(':focus-visible')) window.scrollBy(0, -covered - 60);
+    });
     document.getElementById('closeCard')?.addEventListener('click', closeCardModal);
     document.getElementById('cardDelay')?.addEventListener('click', () => confirmSanction(() => giveDelay(_cardTeam)));
     document.getElementById('cardNumber')?.addEventListener('input', e => {
@@ -1443,7 +1510,7 @@ function init() {
     document.querySelectorAll('[data-end-team]').forEach(btn => btn.addEventListener('click', () => { _end.team = Number(btn.dataset.endTeam); renderEndModal(); }));
     document.getElementById('cancelEnd')?.addEventListener('click', closeEndModal);
     document.getElementById('confirmEnd')?.addEventListener('click', confirmEnd);
-    ['cardsBtn', 'eventLog', 'matchSheet', 'endEarly', 'endEarlyFromRotation'].forEach(id => document.getElementById(id)?.classList.remove('hidden'));
+    ['cardsBtn', 'eventLog', 'matchSheet', 'endEarly', 'endEarlyFromRotation', 'setClassicUi', 'setClassicUiLabel'].forEach(id => document.getElementById(id)?.classList.remove('hidden'));
     document.getElementById('returnToSetup').addEventListener('click', showReturnToSetupModal);
     document.getElementById('cancelReturnToSetup').addEventListener('click', closeReturnToSetupModal);
     document.getElementById('confirmReturnToSetup').addEventListener('click', confirmReturnToSetup);
@@ -1806,13 +1873,17 @@ function initHomeReveals() {
     { point: 1 },                     // 15–14
     { serve: 1 },
     { hold: 500 },
-    { label: 'MATCH POINT' },
+    { label: 'Match point' },
     { hold: 1300 },
     { point: 1 },                     // 16–14, match point converted
     { hold: 350 },
     { label: '' },                    // clear banner for the next loop
     { hold: 3000 }                    // hold on the finished score
   ];
+
+  /* The new look's court: who stands in positions 1 to 6. A team walks one place on every side-out,
+   * which is every `serve` beat; the `rotate` beat is only the chip that says so. */
+  var LINEUPS = { 1: [13, 21, 10, 15, 1, 12], 2: [20, 11, 5, 16, 8, 7] };
 
   var BEAT_MS = { point: 950, serve: 550, timeout: 1500, rotate: 700, label: 950 };
   var INITIAL = { score1: 12, score2: 12, serve: 1 };
@@ -1828,7 +1899,7 @@ function initHomeReveals() {
   var TEMPLATE =
     '<div class="demo-widget">' +
       '<div class="demo-visual" aria-hidden="true">' +
-        '<span class="demo-setlabel">SET 5</span>' +
+        '<span class="demo-setlabel">Set 5</span>' +
         '<div class="demo-servetrack"><div class="demo-servedot" data-side="1"></div></div>' +
         '<div class="demo-court">' +
           '<div class="demo-panel demo-panel--t1"><div class="demo-teamname">' + TEAMS[1].full + '</div>' +
@@ -1837,7 +1908,7 @@ function initHomeReveals() {
             '<div class="demo-score" data-score="2">12</div></div>' +
         '</div>' +
         '<div class="demo-feed"><div class="demo-chip"></div></div>' +
-        '<div class="demo-matchpoint">MATCH POINT</div>' +
+        '<div class="demo-matchpoint">Match point</div>' +
       '</div>' +
       '<div class="demo-controls">' +
         '<button type="button" class="demo-toggle" aria-label="Pause scoreboard demo">' +
@@ -1873,16 +1944,20 @@ function initHomeReveals() {
     function effectivePlaying() { return intentPlaying && !isAutoSuspended() && !reducedMotion; }
 
     function resetRuntime() {
-      runtime = { score1: INITIAL.score1, score2: INITIAL.score2, serve: INITIAL.serve, chip: null, label: '' };
+      runtime = { score1: INITIAL.score1, score2: INITIAL.score2, serve: INITIAL.serve, chip: null, label: '',
+        lineups: { 1: LINEUPS[1].slice(), 2: LINEUPS[2].slice() }, walked: null };
     }
 
     function applyBeat(beat) {
-      runtime.chip = null;
+      runtime.chip = runtime.walked = null;
       var k = keyOf(beat);
       if (k === 'point') runtime['score' + beat.point] += 1;
-      else if (k === 'serve') runtime.serve = beat.serve;
-      else if (k === 'timeout') runtime.chip = { team: beat.timeout, text: 'TIMEOUT' };
-      else if (k === 'rotate') runtime.chip = { team: beat.rotate, text: 'ROTATION' };
+      else if (k === 'serve') {
+        runtime.serve = runtime.walked = beat.serve;
+        runtime.lineups[beat.serve].push(runtime.lineups[beat.serve].shift());
+      }
+      else if (k === 'timeout') runtime.chip = { team: beat.timeout, text: 'Timeout' };
+      else if (k === 'rotate') runtime.chip = { team: beat.rotate, text: 'Rotation' };
       else if (k === 'label') runtime.label = beat.label || '';
     }
 
@@ -1903,6 +1978,13 @@ function initHomeReveals() {
         if (rendered.score2 !== null) pulse(els.score2);
         rendered.score2 = runtime.score2;
       }
+      [1, 2].forEach(function (t) {
+        els.tiles[t].forEach(function (tile, i) {
+          tile.textContent = runtime.lineups[t][i];
+          tile.classList.toggle('demo-tile--server', i === 0 && runtime.serve === t);
+        });
+        if (runtime.walked === t) walkTiles(els.tiles[t], 1);
+      });
       if (runtime.serve !== rendered.serve) {
         els.servedot.setAttribute('data-side', String(runtime.serve));
         rendered.serve = runtime.serve;
@@ -1946,7 +2028,7 @@ function initHomeReveals() {
 
     function renderStaticFinalFrame() {
       resetRuntime();
-      runtime.score1 = 16; runtime.score2 = 14; runtime.serve = 1;
+      SCRIPT.forEach(applyBeat);
       beatIndex = 0;
       render();
     }
@@ -2005,6 +2087,14 @@ function initHomeReveals() {
     function buildDom(rootEl) {
       rootEl.innerHTML = TEMPLATE;
       var w = rootEl.firstElementChild;
+      // Not in TEMPLATE: that runs while this file loads, before courtOnly() exists.
+      w.querySelector('.demo-court').insertAdjacentHTML('beforeend', courtOnly([1, 2].map(function (t) {
+        return '<div class="demo-half demo-half--t' + t + ' court-only">' + [1, 2, 3, 4, 5, 6].map(function (p) {
+          return '<span class="demo-tile" data-pos="' + p + '"></span>';
+        }).join('') + '</div>';
+      }).join('')));
+      els.tiles = { 1: [], 2: [] };
+      [1, 2].forEach(function (t) { els.tiles[t] = Array.from(w.querySelectorAll('.demo-half--t' + t + ' .demo-tile')); });
       els.score1 = w.querySelector('[data-score="1"]');
       els.score2 = w.querySelector('[data-score="2"]');
       els.servedot = w.querySelector('.demo-servedot');
@@ -2165,7 +2255,7 @@ function useTimeout(team) {
     state[key]--;
     logEvent('to', team);
     track('timeout_used', { team, set: state.currentSet });
-    showTimeoutModal({ title: `${team === 1 ? state.team1Name : state.team2Name} Timeout`, durationSec: getRules().timeoutDuration });
+    showTimeoutModal({ title: `${team === 1 ? state.team1Name : state.team2Name} timeout`, durationSec: getRules().timeoutDuration });
     updateDisplay();
 }
 
@@ -2194,6 +2284,7 @@ function showTimeoutModal({ title, durationSec }) {
             timeoutPrevSeconds = seconds;
         }
 
+        modal.style.setProperty('--left', timeLeft / timeoutDurationMs); // the bar in court.css
         const offset = TIMER_CIRCLE_CIRCUMFERENCE * (1 - timeLeft / timeoutDurationMs);
         timerProgress.style.strokeDashoffset = offset;
 
@@ -2224,7 +2315,7 @@ function showSetBreakModal(setNumber) {
     const timerProgress = document.getElementById('setBreakProgress');
     const titleDisplay = document.getElementById('setBreakTitle');
 
-    titleDisplay.textContent = `Set ${setNumber - 1} Complete - Break Time`;
+    titleDisplay.textContent = `Set ${setNumber - 1} complete - break time`;
     document.getElementById('setBreakToss')?.classList.toggle('hidden', !isDeciderSet());
     
     // Hide the scoreboard behind the modal. DELIBERATE OMISSION from the showScreen() refactor
@@ -2249,6 +2340,7 @@ function showSetBreakModal(setNumber) {
         const seconds = totalSeconds % 60;
         timerText.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
 
+        modal.style.setProperty('--left', timeLeft / setBreakDurationMs);
         const offset = TIMER_CIRCLE_CIRCUMFERENCE * (1 - timeLeft / setBreakDurationMs);
         timerProgress.style.strokeDashoffset = offset;
 
@@ -2498,7 +2590,7 @@ function showSubModal(team, position, exceptional = false) {
     const currentOut = outReason(team, currentPlayer);
     if (currentOut && !legal.length && spare.length) exceptional = true;
 
-    document.getElementById('subModalTitle').textContent = exceptional ? 'Exceptional Substitution' : 'Substitute Player';
+    document.getElementById('subModalTitle').textContent = exceptional ? 'Exceptional substitution' : 'Substitute player';
     currentPlayerEl.textContent = `Current: #${currentPlayer} (Position ${position}${isBackRow ? ' - Back Row' : ' - Front Row'})`;
 
     const playersOnCourt = [...rotation];
@@ -2806,7 +2898,7 @@ function showHistoryModal() {
                         <span class="history-team-name">${escapeHtml(entry.team2Name)}</span>
                     </div>
                     <div class="history-set-scores">${setsHTML}</div>
-                    ${entry.record && hasSheet ? `<button type="button" class="btn btn-secondary btn-sm" data-sheet="${i}" aria-label="Match sheet, ${escapeHtml(entry.team1Name)} against ${escapeHtml(entry.team2Name)}">Match Sheet</button>` : ''}
+                    ${entry.record && hasSheet ? `<button type="button" class="btn btn-secondary btn-sm" data-sheet="${i}" aria-label="Match sheet, ${escapeHtml(entry.team1Name)} against ${escapeHtml(entry.team2Name)}">Match sheet</button>` : ''}
                 </div>`;
         }).join('');
     }
@@ -3331,10 +3423,11 @@ function maybeTriggerDeciderSwitch() {
 function showDeciderSwitchModal() {
     const scoreEl = document.getElementById('deciderSwitchScore');
     const { team1Color, team2Color } = sideColors();
+    const colon = courtOnly('<span class="court-only">:</span>'); // "Under 18: 8"
     scoreEl.innerHTML =
-        `<span style="color:${team1Color}">${escapeHtml(state.team1Name)} ${state.team1Score}</span>` +
+        `<span style="color:${team1Color}">${escapeHtml(state.team1Name)}${colon} ${state.team1Score}</span>` +
         ` <span class="decider-switch-sep">·</span> ` +
-        `<span style="color:${team2Color}">${escapeHtml(state.team2Name)} ${state.team2Score}</span>`;
+        `<span style="color:${team2Color}">${escapeHtml(state.team2Name)}${colon} ${state.team2Score}</span>`;
     vibrateDevice([300, 100, 300, 100, 500]);
     document.getElementById('deciderSwitchModal').classList.remove('hidden');
 }
@@ -3356,7 +3449,7 @@ function maybeTriggerTechnicalTimeout() {
             vibrateDevice([250]);
             SoundFX.play('techTimeout');
             updateDisplay();
-            showTimeoutModal({ title: 'Technical Timeout', durationSec: TECH_TIMEOUT_DURATION });
+            showTimeoutModal({ title: 'Technical timeout', durationSec: TECH_TIMEOUT_DURATION });
             return;
         }
     }
@@ -3814,25 +3907,45 @@ function runPasteImport() {
     handleIncomingShare(extractSharePayload(document.getElementById('importInput').value) ?? '', 'paste');
 }
 
-// Mirrors shareResult(). Called straight from a click, so navigator.share keeps its user activation.
-async function shareSavedItem(type, item) {
-    const url = buildShareUrl(type, item);
-    let method = 'share';
+// For browsers without navigator.clipboard (any plain http address) and in-app ones that refuse it.
+async function copyText(text) {
+    try { return await navigator.clipboard.writeText(text); } catch (_) { /* the old way, below */ }
+    const box = document.createElement('textarea'), before = document.activeElement;
+    box.value = text;
+    box.readOnly = true; // no phone keyboard
+    box.style.cssText = 'position: fixed; top: 0; opacity: 0;';
+    document.body.appendChild(box);
+    box.select();
+    box.setSelectionRange(0, text.length); // iPhones
+    const copied = document.execCommand('copy');
+    box.remove();
+    before?.focus({ preventScroll: true });
+    if (!copied) throw new Error('copy refused');
+}
+
+// 'share' or 'clipboard' for what worked, null if the user closed the share sheet. Throws if nothing worked.
+// Called straight from a click, so navigator.share keeps its user activation.
+async function shareOrCopy(data, text) {
     if (navigator.share) {
         try {
-            await navigator.share({ title: 'SpikeSheet', text: `SpikeSheet ${type === 'team' ? 'team' : 'rules'}: ${item.name}`, url });
+            await navigator.share(data);
+            return 'share';
         } catch (err) {
-            if (!err || err.name !== 'AbortError') showNotice("Couldn't share.");
-            return;
+            if (['AbortError', 'InvalidStateError'].includes(err?.name)) return null; // closed, or still open from the tap before
         }
-    } else {
-        method = 'clipboard';
-        try { // inside the try: navigator.clipboard is undefined on non-secure origins
-            await navigator.clipboard.writeText(url);
-            showNotice('Link copied.');
-        } catch (_) { showNotice("Couldn't copy the link."); return; }
     }
-    track('share_link', { type, method });
+    await copyText(text);
+    return 'clipboard';
+}
+
+async function shareSavedItem(type, item) {
+    const url = buildShareUrl(type, item);
+    try {
+        const method = await shareOrCopy({ title: 'SpikeSheet', text: `SpikeSheet ${type === 'team' ? 'team' : 'rules'}: ${item.name}`, url }, url);
+        if (!method) return;
+        if (method === 'clipboard') showNotice('Link copied.');
+        track('share_link', { type, method });
+    } catch (_) { showNotice("Couldn't copy the link."); }
 }
 
 function initImport() {
@@ -4324,7 +4437,7 @@ function showRotationSetup() {
     updateRotationSetupColors();
 
     const header = document.querySelector('#rotationSetup h2');
-    header.textContent = 'Set Starting Rotations';
+    header.textContent = 'Set starting rotations';
 
     document.getElementById('rotationSetupSetScore').classList.add('hidden');
     updatePrevRotationButtons();
@@ -4363,7 +4476,7 @@ function showNewSetRotationSetup() {
     updateRotationSetupColors();
 
     const header = document.querySelector('#rotationSetup h2');
-    header.textContent = `Set ${state.currentSet} - Starting Rotations`;
+    header.textContent = `Set ${state.currentSet} - starting rotations`;
 
     const scoreDisplay = document.getElementById('rotationSetupSetScore');
     scoreDisplay.classList.remove('hidden');
@@ -4560,19 +4673,19 @@ function openLineupFix() {
     }
     updateRotationSetupDisplay();
     document.querySelectorAll('.use-prev-rotation').forEach(btn => { btn.style.display = 'none'; });
-    document.querySelector('#rotationSetup h2').textContent = 'Fix Starting Lineups';
+    document.querySelector('#rotationSetup h2').textContent = 'Fix starting lineups';
     const note = document.getElementById('rotationSetupSetScore');
     note.textContent = `Who started set ${state.currentSet}? The score and everything recorded since stay.`;
     note.classList.remove('hidden');
-    document.getElementById('confirmRotation').textContent = 'Save Lineups';
+    document.getElementById('confirmRotation').textContent = 'Save lineups';
     document.getElementById('returnToSetupFromRotation').textContent = 'Cancel';
     document.getElementById('endEarlyFromRotation')?.classList.add('hidden');
 }
 
 function closeLineupFix() {
     _fixingLineup = false;
-    document.getElementById('confirmRotation').textContent = 'Start Match';
-    document.getElementById('returnToSetupFromRotation').textContent = 'Return to Setup';
+    document.getElementById('confirmRotation').textContent = 'Start match';
+    document.getElementById('returnToSetupFromRotation').textContent = 'Return to setup';
     document.getElementById('endEarlyFromRotation')?.classList.remove('hidden');
     showScoreboard();
     updateDisplay();
@@ -4606,6 +4719,7 @@ function saveLineupFix() {
         }
         state[`lastStartingRotation${team}`] = [...entered];
     }
+    _drawnLineup = {}; // a correction is not a rotation
     closeLineupFix();
     if (changed) showNotice('Lineup corrected.');
     askForSubstitute(); // the right player may have been sent off already
@@ -4629,6 +4743,7 @@ function beginMatch() {
     const savedLast1 = state.lastStartingRotation1;
     const savedLast2 = state.lastStartingRotation2;
     resetMatchState();
+    state.courtUi = true; // not in the state literal: a save without it is a match from before v5.0
     state.matchStarted = true;
     state.matchStartedAt = Date.now();
     state.team1Rotation = savedR1;
@@ -4699,12 +4814,13 @@ function resetMatchState() {
     state.partial = false;
     state.sheetInfo = { competition: '', place: '', number: '' };
     _restoredRotationSetup = null;
+    _drawnLineup = {};
 }
 
 function resetToSetup() {
     releaseWakeLock();
+    resetMatchState(); // first, so showScreen() no longer sees a live match when it picks the look
     showScreen('setup');
-    resetMatchState();
 }
 
 function isDeciderSet() {
@@ -5162,6 +5278,31 @@ function sideColors() {
     };
 }
 
+// Markup for the new look alone. A page from before v5 (see undoMatchPoint) has no rule that hides it.
+const courtOnly = html => (document.getElementById('courtCss') ? html : '');
+
+// The new look's chart: who was ahead after every rally, and by how much. The left team is above the line, the
+// right team below, so it reads with any two team colours. All sets share one scale. A lead changes by one a
+// rally, so it always meets the line on a whole rally.
+function renderLeadChart(set) {
+    const leadsOf = s => [0, ...(s.points || []).map(p => p.team1Score - p.team2Score)];
+    const all = state.setHistory.flatMap(leadsOf);
+    const top = Math.max(3, ...all), height = top + Math.max(3, ...all.map(d => -d));
+    const leads = leadsOf(set), n = leads.length - 1;
+    const most = Math.max(...leads.map(Math.abs)), at = leads.findIndex(d => Math.abs(d) === most), side = leads[at] > 0 ? 1 : 2;
+    const path = keep => leads.map((d, i) => `${i} ${-keep(d)}`).join(' ');
+    return courtOnly(`
+            <div class="lead-chart court-only" role="img" aria-label="Largest lead: ${escapeHtml(sideName(side))} by ${most}">
+                <svg viewBox="0 ${-top} ${n} ${height}" preserveAspectRatio="none">
+                    <path class="lead-1" d="M0 0L${path(d => Math.max(d, 0))} ${n} 0Z"/>
+                    <path class="lead-2" d="M0 0L${path(d => Math.min(d, 0))} ${n} 0Z"/>
+                    <path class="lead-line" d="M0 0H${n}"/>
+                    <path class="lead-edge" d="M${path(d => d)}"/>
+                </svg>
+                <span class="lead-most lead-most-${side}" style="--x:${(at / n * 100).toFixed(1)}%;--y:${((top - leads[at]) / height * 100).toFixed(1)}%">by ${most}</span>
+            </div>`);
+}
+
 function renderSetChart(set) {
     const pts = set.points;
     if (!pts || pts.length < 2) return '';
@@ -5170,7 +5311,8 @@ function renderSetChart(set) {
     const svgH = dataH + tickZone;
     const allPts = [{ team1Score: 0, team2Score: 0 }, ...pts];
     const n = allPts.length - 1;
-    const last = pts.at(-1); // not always the set's score: the rest can be given (see earlySets)
+    const last = pts.at(-1);
+    const given = last.team1Score !== set.team1Score || last.team2Score !== set.team2Score; // the rest was awarded (see earlySets)
     const maxScore = Math.max(last.team1Score, last.team2Score, 1);
 
     const { team1Color, team2Color, team1Rgb, team2Rgb } = sideColors();
@@ -5236,12 +5378,13 @@ function renderSetChart(set) {
     annotations += `<text class="sc-final-label" x="${finalX - 8}" y="${finalY}" fill="${winColor}">${last.team1Score}&ndash;${last.team2Score}</text>`;
 
     return `
-        <div class="set-chart-wrap" style="--panel-i:${set.set - 1}">
+        <div class="set-chart-wrap" style="--panel-i:${set.set - 1};--rallies:${n}">
             <div class="set-chart-header">
                 <span class="set-chart-label">Set ${set.set}</span>
-                <span class="set-chart-score">${set.team1Score} – ${set.team2Score}</span>
+                <span class="set-chart-score">${set.team1Score} – ${set.team2Score}</span>${given ? courtOnly(`
+                <span class="set-chart-played court-only">${last.team1Score}–${last.team2Score} played</span>`) : ''}
                 <span class="set-chart-winner" style="color:${winColor}">${escapeHtml(winLabel)}</span>
-            </div>
+            </div>${renderLeadChart(set)}
             <svg viewBox="0 0 ${w} ${svgH}" class="set-chart" preserveAspectRatio="none">
                 ${lines1}${lines2}${ticks}${annotations}
             </svg>
@@ -5255,6 +5398,7 @@ function renderSetChart(set) {
 
 function endMatch({ fromRestore = false } = {}) {
     state.matchOver = true;
+    state.courtUi = true; // undoing the last point must not bring the original look back
     const winner = matchWinner();
     const early = earlyEnd();
     const totalT1Pts = state.setHistory.reduce((a, s) => a + s.team1Score, 0);
@@ -5284,10 +5428,11 @@ function endMatch({ fromRestore = false } = {}) {
     // IS a view of it.
     showScreen('matchResult');
 
-    document.getElementById('winner').textContent = winner ? `${state[`team${winner}Name`]} Wins!` : 'No Winner';
-    document.querySelector('#matchResult h2').textContent = winner ? 'Match Complete' : 'Match Abandoned';
+    document.getElementById('winner').textContent = winner ? `${state[`team${winner}Name`]} wins!` : 'No winner';
+    document.getElementById('matchResult').dataset.winner = winner; // whose colour the new look fills the top with
+    document.querySelector('#matchResult h2').textContent = winner ? 'Match complete' : 'Match abandoned';
     const undoBtn = document.getElementById('undoMatchPoint');
-    if (undoBtn) undoBtn.textContent = early ? 'Resume Match' : 'Undo Last Point';
+    if (undoBtn) undoBtn.textContent = early ? 'Resume match' : 'Undo last point';
 
     renderFinalScore(fromRestore);
 }
@@ -5494,7 +5639,7 @@ function buildMatchStoryCards() {
 
     const totalRallies = sets.reduce((a, s) => a + (s.points || []).length, 0);
     candidates.push({
-        eyebrow: 'Total Rallies',
+        eyebrow: 'Total rallies',
         value: String(totalRallies),
         detail: `${played.length} set${played.length === 1 ? '' : 's'} played`
     });
@@ -5502,7 +5647,7 @@ function buildMatchStoryCards() {
     const run = longestRun(sets);
     if (run.len >= 3) {
         candidates.push({
-            eyebrow: 'Longest Run',
+            eyebrow: 'Longest run',
             value: `${run.len}-0 run`,
             detail: `${escapeHtml(sideName(run.team))} &middot; Set ${run.set}`
         });
@@ -5511,7 +5656,7 @@ function buildMatchStoryCards() {
     const changes = leadChanges(sets);
     if (changes.total > 0) {
         candidates.push({
-            eyebrow: 'Lead Changes',
+            eyebrow: 'Lead changes',
             value: String(changes.total),
             detail: `Wildest in Set ${changes.worst.set}`
         });
@@ -5520,7 +5665,7 @@ function buildMatchStoryCards() {
     const comeback = biggestComeback(sets);
     if (comeback.deficit >= 3) {
         candidates.push({
-            eyebrow: 'Biggest Comeback',
+            eyebrow: 'Biggest comeback',
             value: `from ${comeback.deficit} down`,
             detail: `${escapeHtml(sideName(comeback.winner))} &middot; Set ${comeback.set}`
         });
@@ -5529,7 +5674,7 @@ function buildMatchStoryCards() {
     const lead = largestLead(sets);
     if (lead.lead >= 4) {
         candidates.push({
-            eyebrow: 'Largest Lead',
+            eyebrow: 'Largest lead',
             value: `${lead.lead}-point lead`,
             detail: `${escapeHtml(sideName(lead.team))} &middot; Set ${lead.set}`
         });
@@ -5551,9 +5696,9 @@ function buildMatchStoryCards() {
     // Duration is context and is the first thing worth losing.
     const MAX_CARDS = 5;
     const SELECTION_PRIORITY = [
-        'Total Rallies', 'Points',                                   // never-hide: guaranteed
-        'Longest Run', 'Biggest Comeback', 'Lead Changes',            // the story
-        'Largest Lead', 'Duration'                                   // context
+        'Total rallies', 'Points',                                   // never-hide: guaranteed
+        'Longest run', 'Biggest comeback', 'Lead changes',            // the story
+        'Largest lead', 'Duration'                                   // context
     ];
     const kept = new Set(
         candidates
@@ -5621,7 +5766,13 @@ function renderFinalScore(fromRestore) {
 
     scoreHTML += buildBoxScoreTable(team1Color, team2Color);
 
-    scoreHTML += '<div class="set-charts">';
+    scoreHTML += courtOnly(`
+        <div class="lead-key court-only">
+            <h3>Who was ahead</h3>
+            <span><i style="background:${team1Color}"></i>${escapeHtml(state.team1Name)}, above the line</span>
+            <span><i style="background:${team2Color}"></i>${escapeHtml(state.team2Name)}, below the line</span>
+        </div>`);
+    scoreHTML += `<div class="set-charts" style="--most:${Math.max(1, ...state.setHistory.map(s => s.points?.length || 0))}">`;
     state.setHistory.forEach(set => {
         scoreHTML += renderSetChart(set);
     });
@@ -5656,19 +5807,11 @@ function buildResultSummary() {
 
 async function shareResult() {
     const text = buildResultSummary();
-    if (navigator.share) {
-        try {
-            await navigator.share({ text });
-            track('result_shared', { method: 'share' });
-        } catch (err) {
-            if (err && err.name !== 'AbortError') track('share_error', { reason: 'share_failed' });
-        }
-        return;
-    }
     try {
-        await navigator.clipboard.writeText(text);
-        track('result_shared', { method: 'clipboard' });
-        flashButtonLabel('shareResult', 'Copied!');
+        const method = await shareOrCopy({ text }, text);
+        if (!method) return;
+        if (method === 'clipboard') flashButtonLabel('shareResult', 'Copied!');
+        track('result_shared', { method });
     } catch (_) {
         track('share_error', { reason: 'clipboard_failed' });
         flashButtonLabel('shareResult', 'Copy failed');
@@ -5760,8 +5903,32 @@ function updateTimeoutDots(team, timeoutsLeft) {
     container.innerHTML = html;
 }
 
+// Which way the six walked between two lineups: 1 for a rotation, -1 for undoing one, else 0.
+// Five of six is enough, because the libero often comes off on the same side-out.
+function walkStep(before, after) {
+    if (before?.length !== 6 || after.length !== 6) return 0;
+    const walked = k => after.filter((p, i) => p === before[(i + k + 6) % 6]).length >= 5;
+    return walked(1) ? 1 : walked(-1) ? -1 : 0;
+}
+
+// Slides six tiles, given in rotation order, in from the places their players just left.
+function walkTiles(tiles, step) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    tiles.forEach((tile, i) => {
+        const from = tiles[(i + step + 6) % 6];
+        tile.animate?.([{ transform: `translate(${from.offsetLeft - tile.offsetLeft}px, ${from.offsetTop - tile.offsetTop}px)` }, { transform: 'none' }],
+            { duration: 450, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    });
+}
+
+let _drawnLineup = {}; // per side: the team and lineup last drawn there
+
 function updateRotationDisplay(team, rotation, captain, libero, isServing) {
     const grid = document.getElementById(`rotation${team}`);
+    const id = state[`team${team}OriginalId`], last = _drawnLineup[team];
+    _drawnLineup[team] = { id, rotation: [...rotation] };
+    const step = last?.id === id && !classicOn() ? walkStep(last.rotation, rotation) : 0;
+    if (step) walkTiles([1, 2, 3, 4, 5, 6].map(pos => grid.querySelector(`[data-pos="${pos}"]`)), step);
     const positions = grid.querySelectorAll('.rotation-pos');
     const subs = team === 1 ? state.team1Subs : state.team2Subs;
 
@@ -5802,9 +5969,19 @@ function updateRotationDisplay(team, rotation, captain, libero, isServing) {
 
 function updateRotationSetupColors() {
     [state.team1OriginalId, state.team2OriginalId].forEach((id, i) => {
-        document.querySelectorAll('.rotation-setup-team')[i]
-            ?.style.setProperty('--this-team-rgb', `var(--team${id === 'A' ? 1 : 2}-rgb)`);
+        for (const part of ['rgb', 'ink']) {
+            document.querySelectorAll('.rotation-setup-team')[i]
+                ?.style.setProperty(`--this-team-${part}`, `var(--team${id === 'A' ? 1 : 2}-${part})`);
+        }
     });
+}
+
+// Text on a team colour. The new look keeps white while it reaches 3:1, enough for its bold 19px and up.
+function inkFor(rgb) {
+    const [r, g, b] = rgb.split(',').map(Number);
+    if (classicOn()) return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 ? '#0a1437' : '#ffffff';
+    const [R, G, B] = [r, g, b].map(v => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * R + 0.7152 * G + 0.0722 * B > 0.3 ? '#0a1c1f' : '#ffffff';
 }
 
 function updateTeamColors() {
@@ -5831,14 +6008,12 @@ function updateTeamColors() {
     applyTeamStyle(team2Container, team2ScoreEl, team2Color, team2Rgb, timeline2, team2Label);
 
     // v4.10: expose side-mapped color + readable ink for CSS (score buttons, plates)
-    const inkFor = rgb => {
-        const [r, g, b] = rgb.split(',').map(Number);
-        return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 ? '#0a1437' : '#ffffff';
-    };
     document.documentElement.style.setProperty('--side1-rgb', team1Rgb);
     document.documentElement.style.setProperty('--side2-rgb', team2Rgb);
     document.documentElement.style.setProperty('--side1-ink', inkFor(team1Rgb));
     document.documentElement.style.setProperty('--side2-ink', inkFor(team2Rgb));
+    document.documentElement.style.setProperty(`--${team1Label}-ink`, inkFor(team1Rgb));
+    document.documentElement.style.setProperty(`--${team2Label}-ink`, inkFor(team2Rgb));
 }
 
 function pulseScore(el) {
@@ -5851,8 +6026,11 @@ function pulseScore(el) {
 function updateDisplay() {
     updateTeamColors();
 
-    document.getElementById('team1Display').textContent = state.team1Name;
-    document.getElementById('team2Display').textContent = state.team2Name;
+    for (const team of [1, 2]) {
+        const el = document.getElementById(`team${team}Display`), name = state[`team${team}Name`];
+        el.textContent = name;
+        el.classList.toggle('long-name', name.length > 40);
+    }
 
     const t1El = document.getElementById('team1Score');
     const t2El = document.getElementById('team2Score');
@@ -5872,7 +6050,13 @@ function updateDisplay() {
             setsHTML += `<div class="set-score-item ${winnerClass}">${set.team1Score}-${set.team2Score}</div>`;
         });
     }
-    document.getElementById('setsScoreCenter').innerHTML = setsHTML;
+    // Two places, one for each look
+    for (const id of ['setsScoreCenter', 'setsPlayed']) {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = setsHTML;
+    }
+    const tally = document.getElementById('setsTally');
+    if (tally) tally.textContent = `Sets ${state.team1Sets}–${state.team2Sets}`;
 
     const serveBall = document.getElementById('serveBall');
     serveBall.classList.toggle('right', state.serving === 2);
