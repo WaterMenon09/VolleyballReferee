@@ -1,10 +1,11 @@
-const VERSION = 'v4.3.7';
+const VERSION = 'v5.0.0';
 const CACHE = `vbref-${VERSION}`;
 // Add every new app-shell asset here or it will not be available offline.
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
+  './court.css',
   './app.js',
   './manifest.webmanifest',
   './icons/volleyball.png',
@@ -18,6 +19,8 @@ const APP_SHELL = [
   // unfurlers, never by the page, so precaching it would add 180 KB to every install for
   // nothing.
   './icons/result-screen.webp',
+  './icons/result-court.webp', // the same picture in the new look
+  './fonts/archivo.woff2',
   './fonts/display-600.woff2',
   './fonts/display-800.woff2',
   './fonts/body-400.woff2',

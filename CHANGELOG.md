@@ -5,6 +5,45 @@ All notable changes to **SpikeSheet** (released as "Volleyball Referee" through 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
+v5.0 is the one jump: the redesign.
+
+## v5.0 — 2026-12-27
+
+A new look for the whole app, the homepage and the guides, with a switch back to the original.
+
+### Added
+
+- **The "Centre court" look.** The scoreboard is the court as the referee sees it: the net runs down the middle, each team owns its half, and only the teams have bright colours. All five screens, all 14 dialogs, the homepage and the six guides have it. The printed match sheet has not changed.
+- **Original look**, a switch in Settings, brings the old one back at any time, also during a match. A match already running at the update keeps the original until it ends. Anyone who used the app before is told once, with a button to go back.
+- **The players walk.** On a side-out the six slide one place clockwise, and back again on undo. A substitution, a new set or a court swap does not look like a rotation. With reduced motion on, nothing slides.
+- **Sets won** are shown at the top of the scoreboard.
+- **Who was ahead**: a chart for each set on the result screen, with one team above the line and the other below, so it can be read whatever the team colours are. If the rest of a set was awarded, the chart says what was played.
+- The homepage's live demo has the court with both line-ups, and rotates them.
+
+### Changed
+
+- **On a phone, the score, the court, the tools and both +1 buttons fit on one screen**, from 320 × 568 up, and sideways. Court tiles are at least 44 px tall and about three times as wide as before.
+- The court stays in place on a phone while the point-by-point panel slides over it.
+- Text on a team colour is readable for every preset. White on green and on sky blue used to be too faint. The original look keeps its old rule.
+- Buttons and titles use sentence case. The original look still shows them in capitals.
+- The app's start-up screen and status bar follow the new look's colour.
+
+### Fixed
+
+- **"Share result" failed where the browser has no clipboard access**, such as some in-app browsers, and did nothing when the share sheet failed. It now falls back to the older way of copying in both cases. The same goes for shared teams and rules.
+- **A swipe to scroll the lineup screen could swap two players without a word.** In both looks, a swipe up or down over the court now always scrolls, and so does one over the bench once all six places are filled. By touch, tap a position and then a player, or drag a player: up from the bench while a place is empty, sideways on the court.
+- The live demo on the homepage was pushed to the right on wide screens. It now lines up with the headline, in both looks.
+
+### Known limits
+
+- On a phone held sideways, scrolling down to the match log covers the score. Scroll back up to see it.
+- The app icon, and the start-up screen of an installed app, are the same for both looks.
+
+### Internal
+
+- One page, one `app.js`, one extra stylesheet: `court.css` loads after `styles.css` and is switched off through its `media` attribute for the original look. A short script in the page picks the look before the first paint, and a test compares it with the app's own rule and with the copy in every guide.
+- New font: Archivo (SIL Open Font License 1.1), 90 KB, self-hosted. It is not preloaded: preloading delayed the first screen by 0.17 s on a slow connection. The main content of the homepage appears in about 0.65 s there, against about 0.8 s in v4.37.
+- The tests share a harness, `tests/harness.mjs`; `tests/look.test.mjs` covers the switch, the walk and the demo.
 
 ## v4.37 — 2026-12-27
 

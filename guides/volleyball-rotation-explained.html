@@ -3,13 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#071545">
+<meta name="theme-color" content="#10292d">
 <title>Volleyball Rotation Explained: Positions 1&ndash;6 | SpikeSheet</title>
 <meta name="description" content="How volleyball rotation actually works: what positions 1 to 6 mean, why teams rotate clockwise, when a rotation happens, and the difference between a positional fault and a rotational fault.">
 <link rel="canonical" href="https://watermenon09.github.io/VolleyballReferee/guides/volleyball-rotation-explained.html">
 <link rel="icon" type="image/png" href="../icons/volleyball.png">
-<link rel="preload" href="../fonts/display-800.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="../fonts/body-400.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="SpikeSheet">
 <meta property="og:url" content="https://watermenon09.github.io/VolleyballReferee/guides/volleyball-rotation-explained.html">
@@ -36,7 +34,7 @@
       "author": { "@type": "Person", "name": "Menon Pranto" },
       "publisher": { "@type": "Person", "name": "Menon Pranto" },
       "datePublished": "2026-09-02",
-      "dateModified": "2026-09-02",
+      "dateModified": "2026-12-27",
       "image": "https://watermenon09.github.io/VolleyballReferee/icons/social-card.png",
       "mainEntityOfPage": {
         "@type": "WebPage",
@@ -75,6 +73,20 @@
 }
 </script>
 <link rel="stylesheet" href="../styles.css">
+<!-- The same look as the app. This script is a copy of the one in index.html; a test compares them. -->
+<link rel="stylesheet" href="../court.css" media="screen" id="courtCss">
+    <script>
+      try {
+        (function () {
+          var get = function (k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } };
+          var match = get('vb-match-state').state || {};
+          if (get('vb-settings').classicUi || (match.matchStarted && !match.matchOver && !match.courtUi)) {
+            document.getElementById('courtCss').media = 'not all';
+            document.querySelector('meta[name="theme-color"]').content = '#071545';
+          }
+        })();
+      } catch (e) {}
+    </script>
 <!-- Google tag. NOTE the automatic page_view is deliberately LEFT ON here. index.html sets
      send_page_view: false because app.js sends virtual pageviews for the SPA's five screens;
      app.js is not loaded on this page, so copying that flag would record zero pageviews. -->
@@ -119,11 +131,11 @@
         <desc id="courtDesc">The net runs along the top. The front row, left to right, is positions 4,
           3 and 2. The back row, left to right, is positions 5, 6 and 1. Position 1 is the back right
           corner and is where the server stands.</desc>
-        <line x1="10" y1="16" x2="330" y2="16" stroke="rgba(245,200,66,0.85)" stroke-width="3"/>
+        <line class="court-net" x1="10" y1="16" x2="330" y2="16" stroke="rgba(245,200,66,0.85)" stroke-width="3"/>
         <text x="170" y="11" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-family="Saira Semi Condensed, sans-serif" font-size="9" letter-spacing="2">NET</text>
         <rect x="10" y="16" width="320" height="184" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.2)"/>
         <line x1="10" y1="108" x2="330" y2="108" stroke="rgba(255,255,255,0.12)" stroke-dasharray="4 4"/>
-        <g font-family="Big Shoulders Display, sans-serif" font-size="30" font-weight="800" text-anchor="middle" fill="#ffffff">
+        <g class="court-num" font-family="Big Shoulders Display, sans-serif" font-size="30" font-weight="800" text-anchor="middle" fill="#ffffff">
           <text x="63"  y="72">4</text><text x="170" y="72">3</text><text x="277" y="72">2</text>
           <text x="63"  y="164">5</text><text x="170" y="164">6</text><text x="277" y="164">1</text>
         </g>
@@ -131,7 +143,7 @@
           <text x="63"  y="88">front left</text><text x="170" y="88">front centre</text><text x="277" y="88">front right</text>
           <text x="63"  y="180">back left</text><text x="170" y="180">back centre</text><text x="277" y="180">back right</text>
         </g>
-        <text x="277" y="194" text-anchor="middle" font-family="Saira Semi Condensed, sans-serif" font-size="10" font-weight="600" fill="rgba(245,200,66,0.95)">SERVES</text>
+        <text class="court-serves" x="277" y="194" text-anchor="middle" font-family="Saira Semi Condensed, sans-serif" font-size="10" font-weight="600" fill="rgba(245,200,66,0.95)">SERVES</text>
       </svg>
       <figcaption class="guide-figcap">Positions as the referee sees them from your side of the net.
         Position 1, back right, is where the serve is taken.</figcaption>

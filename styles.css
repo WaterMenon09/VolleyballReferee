@@ -2790,8 +2790,16 @@ textarea:focus-visible,
     touch-action: none;
 }
 
-.rotation-setup-pos {
-    touch-action: none;
+/* A swipe up or down scrolls. With `none` it silently swapped the two players it crossed. */
+.rotation-setup-pos,
+.available-player.used {
+    touch-action: pan-y;
+}
+
+/* The bench scrolls too once the team's six are in; until then a player can be dragged up from it.
+   A rule of its own: a browser without :has() drops the whole rule. */
+.rotation-setup-team:not(:has(.rotation-setup-pos:not(.filled))) .available-player {
+    touch-action: pan-y;
 }
 
 .dragging {
@@ -3789,10 +3797,7 @@ body[data-screen="home"] .container { display: none; }
     font-family: var(--font-body);
 }
 
-/* ── The demo band: full-bleed to the right edge on desktop ─────────────────
-   The panel's left edge aligns with the content column and it runs out past the
-   right gutter, so it reads as a live feed continuing beyond the frame rather
-   than a boxed screenshot. `overflow: hidden` guarantees no horizontal scroll. */
+/* ── The demo band ─────────────────────────────────────────────────────────── */
 .home-demo-band {
     position: relative;
     z-index: 1;
@@ -3818,8 +3823,7 @@ body[data-screen="home"] .container { display: none; }
    tabulating: content = viewport - 58, being 32 rail padding + 24 widget padding + 2 border.
    (Do not mix this with the border box, viewport - 32; an earlier draft of this table did, and
    reading 375 -> 343 as content puts the container-query flip 26px off, at viewport 393.)
-   Height plateaus at 371 from viewport 525 upward, and the widget's own max-width: 700px and
-   the 1024px full-bleed rule change none of it.
+   Height plateaus at 371 from viewport 525 upward, whatever the width.
        320 -> 262 -> 338     415 -> 357 -> 352     440 -> 382 -> 365
        375 -> 317 -> 346     419 -> 361 -> 361     480 -> 422 -> 368
        412 -> 354 -> 351     420 -> 362 -> 361     540 -> 482 -> 371
@@ -3856,23 +3860,8 @@ body[data-screen="home"] .container { display: none; }
 #homeDemoRoot { min-height: 353px; }
 @media (min-width: 419px) { #homeDemoRoot { min-height: 372px; } }
 
-@media (min-width: 1024px) {
-    .home-demo-rail {
-        max-width: none;
-        /* Align the left edge with .home-wrap's content column, run to the right edge. */
-        padding-left: max(var(--sp-4), calc(50vw - 540px + var(--sp-4)));
-        padding-right: 0;
-    }
-    /* Target .demo-widget, not #homeDemoRoot: the widget is the visible panel and carries
-       its own `max-width: 700px; margin: 0 auto`, which would otherwise re-centre it inside
-       the full-bleed rail and cancel the bleed entirely. */
-    .home-demo-rail .demo-widget {
-        max-width: none;
-        margin-left: 0;
-        margin-right: 0;
-        border-radius: var(--r-lg) 0 0 var(--r-lg);
-    }
-}
+/* As wide as the column, so it lines up with the headline and the sections below */
+.home-demo-rail .demo-widget { max-width: none; }
 
 /* Phone held in landscape: ~390px of height with an 86px headline pushed "Start scoring" to
    y=389 — the single action a stranger needs, exactly at the fold. Tighten the hero instead
