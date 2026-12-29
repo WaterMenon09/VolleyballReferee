@@ -139,7 +139,7 @@ const TEAM_PLAYERS_MAX = 30;
 const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
 const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
 
-const APP_VERSION = 'v5.0';
+const APP_VERSION = 'v5.01';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -147,6 +147,14 @@ const APP_VERSION = 'v5.0';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v5.01',
+        date: 'Dec 29, 2026',
+        changes: [
+            'Need a paper scoresheet? The new scoresheet guide has blank ones to print, for best of 3 and best of 5.',
+            'The guide also shows a completed sheet and explains what goes in each box.'
+        ]
+    },
     {
         version: 'v5.0',
         date: 'Dec 27, 2026',

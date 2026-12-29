@@ -370,7 +370,7 @@ cross-origin requests (Analytics) are not intercepted and fail silently offline 
 in both looks** (Settings > Original look).
 
 - **`classicOn()` is the only rule:** the setting, or a live match without `state.courtUi` (begun before v5.0).
-  `applyUi()` applies it. The first-paint script in `index.html` and in all six guides is the same rule written again,
+  `applyUi()` applies it. The first-paint script in `index.html` and in every `guides/` page is the same rule written again,
   so the page does not flash: change all of them together; `tests/look.test.mjs` compares them.
 - **Selectors in `court.css` repeat those in `styles.css` on purpose:** equal weight, later file wins. It also beats
   every `@media` rule in `styles.css`, so anything restyled there needs its own responsive values there.
@@ -397,7 +397,7 @@ in both looks** (Settings > Original look).
   `.ms *`: `drawSheet()` measures the sheet on screen, and a taller one prints smaller.
 - **The one-time notice waits for a free toast** (`applyUi()`): another message may be the only warning that a match was
   not kept.
-- **To put everyone back on the original,** make `classicOn()` and the seven first-paint scripts answer "original"
+- **To put everyone back on the original,** make `classicOn()` and every first-paint script (`index.html` and each `guides/` page) answer "original"
   and bump `sw.js`. Changing the default does not work: `saveSettings()` stores every key.
 
 ### Design tokens (v4.10)
@@ -835,7 +835,7 @@ viewport**, so the ellipsis clipped long names at *every* screen size (figures: 
 
 Static HTML on `../styles.css`; they never load `app.js` (local-dev and APP_SHELL notes are above).
 
-- **Adding a guide touches 5 places:** the new file; the hub's `<ul>` **and** its `ItemList`
+- **Adding a guide touches 6 places:** the new file; the page count in `tests/look.test.mjs`; the hub's `<ul>` **and** its `ItemList`
   JSON-LD in `guides/index.html`; `.guide-morelinks` in every other guide and the hub; the
   homepage "Learn the rules" band in `index.html`; and `sitemap.xml`.
 - **Never rename or delete a published guide.** GitHub Pages has no redirects; the indexed URL 404s.
@@ -843,6 +843,10 @@ Static HTML on `../styles.css`; they never load `app.js` (local-dev and APP_SHEL
   otherwise) — edit both together. Guides keep each answer on one line with literal characters
   (`—`, not `&mdash;`) so `grep -F` verifies them; `index.html`'s FAQ is line-wrapped, so compare
   it with whitespace collapsed. CI does not parse JSON-LD — do it yourself after editing.
+- **`volleyball-scoresheet.html` serves three PDFs and two `.webp` close-ups made once from the app's own sheet**
+  (v5.01), by scripts in `docs/scoresheet-pdfs/` (local only) that print `openSheet(record)` from headless Chrome. The
+  blanks add their own print CSS (upright, bigger boxes for a pen). They do not follow the code: after a change to
+  `renderSheet()` or `.ms`, make them again. New guides need no `FAQPage`: Google dropped FAQ results in May 2026.
 - **Guides keep gtag's automatic page_view.** Copying `index.html`'s `send_page_view: false`
   would zero their pageviews.
 - **Guide copy states what the app enforces** (substitution pair lock and entry cap, libero
@@ -850,7 +854,7 @@ Static HTML on `../styles.css`; they never load `app.js` (local-dev and APP_SHEL
   logic changes in `app.js`, re-check the guide's prose **and** its FAQ JSON-LD.
 - **`styles.css` and `court.css` are also their stylesheets:** they use `.app-bar`, `.app-brand`, `.eyebrow`, `.btn`
   and `.btn-primary` plus the base `html`/`body` rules (none of `.home-wrap`/`.home-card`), so a
-  change to any of those restyles all six pages.
+  change to any of those restyles every guide.
 
 ## Code Review Checklist
 

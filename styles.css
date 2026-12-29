@@ -3917,6 +3917,7 @@ body[data-screen="home"] .container { display: none; }
     font: 400 0.95rem/1.55 var(--font-body);
     color: var(--ink-65);
 }
+.home-card a { color: var(--ink-85); text-underline-offset: 3px; }
 
 /* ── How it works: the app's own pill, marking a real sequence ─────────────── */
 .home-steps {
@@ -4645,7 +4646,7 @@ a.app-brand:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px;
 
 /* ── court diagram (inline SVG, no dependency) ── */
 .guide-figure { margin-top: var(--sp-5); }
-.guide-figure svg { display: block; width: 100%; height: auto; }
+.guide-figure svg, .guide-figure img { display: block; width: 100%; height: auto; }
 .guide-figcap {
     font: 400 0.86rem/1.5 var(--font-body);
     color: var(--ink-45);
@@ -4669,6 +4670,7 @@ a.app-brand:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px;
     margin-bottom: var(--sp-2);
 }
 .guide-cta p { font: 400 0.95rem/1.6 var(--font-body); color: var(--ink-65); max-width: 46ch; margin: 0 auto var(--sp-4); }
+.guide-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-3); }
 
 /* ── footer + cross-links ── */
 .guide-foot {

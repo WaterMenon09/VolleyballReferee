@@ -7,6 +7,19 @@ and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 v5.0 is the one jump: the redesign.
 
+## v5.01 — 2026-12-29
+
+A scoresheet to print, and a homepage that says what people search for.
+
+### Added
+
+- **A scoresheet guide**, `guides/volleyball-scoresheet.html`: blank sheets to print for best of 3 and best of 5, a completed example, and what goes in each box. The way to fill it in was checked against USA Volleyball's 2013-2016 manual for international scorers. It is linked from the guides hub, every other guide and the homepage.
+- The blank sheets are upright and have larger boxes than the app's own match sheet, which is laid out for print: 6 mm wide and 5 to 6 mm tall, against about 4 mm. The app's match sheet has not changed.
+
+### Changed
+
+- The page title and description now say scoresheet, scoreboard and tracker, and the first sentence of the homepage says scoresheet and match tracker. Searches for "volleyball tracker" had nothing to match: the word was nowhere on the page.
+
 ## v5.0 — 2026-12-27
 
 A new look for the whole app, the homepage and the guides, with a switch back to the original.

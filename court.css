@@ -1011,6 +1011,7 @@ a.app-brand:hover { color: var(--chalk); }
 .guide-cta-h { font: 800 clamp(1.7rem, 5vw, 2.4rem)/1.05 var(--font-display); font-stretch: 78%; }
 .guide-cta p { margin: 0 0 var(--sp-5); font: 450 1.05rem/1.55 var(--font-body); color: var(--mist); max-width: 37rem; }
 .guide-cta .btn { text-decoration: none; }
+.guide-btns { justify-content: flex-start; }
 .guide-foot { padding-top: 0; border: 0; font: 450 0.95rem/1.55 var(--font-body); }
 .guide-foot p { max-width: 37rem; }
 .guide-morelinks a { font: 600 1rem/1.2 var(--font-body); color: var(--chalk); text-decoration-color: var(--line); }
