@@ -74,6 +74,7 @@
 html {
     height: 100%;
     overflow-x: hidden;
+    scroll-padding-bottom: var(--usage-h, 0px);
 }
 
 /* The UA stylesheet's `[hidden] { display: none }` loses to ANY author rule that sets
@@ -116,7 +117,7 @@ body {
     min-height: -webkit-fill-available;
     color: var(--ink);
     /* no top inset here: .container, .home and .guide-page add it with the app bar's height */
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--usage-h, 0px)); /* --usage-h: see .usage-ask */
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
     overflow-x: hidden;
@@ -1487,6 +1488,7 @@ textarea:focus-visible,
 .first-serve-icon {
     width: 18px;
     height: 18px;
+    color: var(--ink); /* not the team's colour, which can be too dark to see */
     opacity: 0.85;
 }
 
@@ -1639,7 +1641,7 @@ textarea:focus-visible,
 
 .credits {
     position: fixed;
-    bottom: 10px;
+    bottom: calc(10px + var(--usage-h, 0px));
     right: 15px;
     font-size: 0.78rem;
     font-weight: 500;
@@ -1821,7 +1823,7 @@ textarea:focus-visible,
 
     .credits {
         font-size: 0.68rem;
-        bottom: 5px;
+        bottom: calc(5px + var(--usage-h, 0px));
         right: 10px;
     }
 
@@ -3201,6 +3203,9 @@ textarea:focus-visible,
     margin: 0;
 }
 
+.settings-grid .link-btn { justify-self: start; padding: 0; }
+.settings-grid > .settings-hint { grid-column: 1 / -1; min-height: 0; } /* "Not supported": a row of its own, or it moves the rows after it */
+
 .settings-hint {
     font-size: 0.78rem;
     color: var(--ink-65);
@@ -4052,7 +4057,7 @@ body[data-screen="home"] .container { display: none; }
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: var(--sp-5);
+    gap: var(--sp-2) var(--sp-5);
     margin-top: var(--sp-6);
 }
 .home-foot-links a, .home-linkish {
@@ -4738,6 +4743,26 @@ a.app-brand:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px;
    install banner would push its one-shot IntersectionObserver deeper down an already
    four-viewport page. See the install-banner notes in CLAUDE.md. */
 .home-guides-grid { margin-top: var(--sp-5); }
+
+/* ── The question about usage statistics (usage.js) ─────────────────────────────
+   usage.js keeps --usage-h at the bar's height, 0 while there is none, so the end of a page scrolls clear of it. */
+.usage-ask {
+    position: fixed; inset: auto 0 0; z-index: var(--z-bar); max-height: 100%; overflow-y: auto;
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5);
+    padding: var(--sp-3) max(var(--sp-4), env(safe-area-inset-right, 0px)) calc(var(--sp-3) + env(safe-area-inset-bottom, 0px)) max(var(--sp-4), env(safe-area-inset-left, 0px));
+    background: var(--navy-700); border-top: 1px solid var(--stroke-2); box-shadow: var(--shadow-2);
+}
+.usage-ask p { flex: 999 1 22rem; font-size: 0.92rem; line-height: 1.4; color: var(--ink-65); }
+.usage-ask strong { display: block; font-size: 1rem; font-weight: 600; color: var(--ink); }
+.usage-ask a { padding-block: 12px; white-space: nowrap; color: var(--ink); text-underline-offset: 3px; }
+.usage-ask div { flex: 1 1 17rem; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+/* Never during a match, nor for a moment before a saved one opens */
+html[data-entry="app"] .usage-ask,
+body:is([data-screen="rotationSetup"], [data-screen="scoreboard"], [data-screen="matchResult"]) .usage-ask { display: none; }
+@media print {
+    .usage-ask { display: none; }
+    body { padding-bottom: 0; }
+}
 
 /* ── Reduced motion — MUST be last rule block (cascade wins over everything) ── */
 @media (prefers-reduced-motion: reduce) {

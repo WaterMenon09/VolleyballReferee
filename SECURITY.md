@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-SpikeSheet is a client-side web app with no server component, no user accounts, and no first-party data collection. All match state is stored locally in the browser (`localStorage`). The page loads Google Analytics from a third party (usage events, including set scores and match length, never team names or jersey numbers), and the feedback form is sent through Web3Forms — beyond that, there is no backend to compromise.
+SpikeSheet is a client-side web app with no server component, no user accounts, and no first-party data collection. All match state is stored locally in the browser (`localStorage`). If the visitor says yes, the page loads Google Analytics from a third party (usage events, including set scores and match length, never team names or jersey numbers), and the feedback form is sent through Web3Forms — beyond that, there is no backend to compromise.
 
 That said, vulnerabilities affecting users — such as cross-site scripting (XSS) in markup or script injection through user inputs — are still taken seriously.
 

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#10292d">
+<title>Privacy policy | SpikeSheet</title>
+<meta name="description" content="What SpikeSheet keeps on your device, what it counts if you say yes, who receives it, how long it is kept and how to have it deleted.">
+<link rel="canonical" href="https://watermenon09.github.io/VolleyballReferee/privacy.html">
+<link rel="icon" type="image/png" href="icons/app-192.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="SpikeSheet">
+<meta property="og:url" content="https://watermenon09.github.io/VolleyballReferee/privacy.html">
+<meta property="og:title" content="SpikeSheet privacy policy">
+<meta property="og:description" content="What SpikeSheet keeps on your device, what it counts if you say yes, who receives it, how long it is kept and how to have it deleted.">
+<meta property="og:image" content="https://watermenon09.github.io/VolleyballReferee/icons/social-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SpikeSheet privacy policy">
+<meta name="twitter:description" content="What SpikeSheet keeps on your device, what it counts if you say yes, who receives it, how long it is kept and how to have it deleted.">
+<meta name="twitter:image" content="https://watermenon09.github.io/VolleyballReferee/icons/social-card.png">
+<link rel="stylesheet" href="styles.css">
+<!-- The same look as the app. This script is a copy of the one in index.html; a test compares them. -->
+<link rel="stylesheet" href="court.css" media="screen" id="courtCss">
+    <script>
+      try {
+        (function () {
+          var get = function (k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } };
+          var match = get('vb-match-state').state || {};
+          if (get('vb-settings').classicUi || (match.matchStarted && !match.matchOver && !match.courtUi)) {
+            document.getElementById('courtCss').media = 'not all';
+            document.querySelector('meta[name="theme-color"]').content = '#071545';
+          }
+        })();
+      } catch (e) {}
+    </script>
+<!-- Google Analytics: usage.js loads it, and only after a yes. The page_view stays automatic, as in guides/. -->
+<script defer src="usage.js"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-RBPL9H3D0Y', { allow_google_signals: false, allow_ad_personalization_signals: false });
+</script>
+</head>
+<body>
+
+<header class="app-bar">
+  <a class="app-brand" href="./" aria-label="SpikeSheet home">
+    <img src="icons/app-192.png" alt="" width="24" height="24" aria-hidden="true">
+    <span>SpikeSheet</span>
+  </a>
+</header>
+
+<article class="guide-page">
+
+  <nav class="guide-crumb" aria-label="Breadcrumb">
+    <a href="./">SpikeSheet</a><span>/</span>Privacy policy
+  </nav>
+
+  <h1 class="guide-h1">Privacy policy</h1>
+  <p class="guide-lead">SpikeSheet is a free volleyball scoresheet app made by Menon Pranto. Your saved teams and
+    matches stay on your device. The app sends usage statistics only if you say yes. There is no account, there are
+    no adverts, and nothing is sold.</p>
+
+  <div class="guide-prose">
+
+    <!-- usage.js shows the switch, so a page without it has no dead one. -->
+    <div class="guide-note">
+      <span class="guide-note-label">Your choice</span>
+      <div class="settings-grid">
+        <label for="usageSwitch" class="hidden">Share usage statistics</label>
+        <input type="checkbox" class="switch hidden" id="usageSwitch" data-usage>
+      </div>
+      <p>You can change this at any time, here or in the app's Settings.</p>
+    </div>
+
+    <h2>What stays on your device</h2>
+    <p>The app keeps these in your browser's storage:</p>
+    <ul>
+      <li>the match in progress, your match history and the match sheets</li>
+      <li>saved teams with their jersey numbers, and your rule presets</li>
+      <li>team colours, settings, and your answer about usage statistics</li>
+    </ul>
+    <p>They leave your device only if you share them. If you say yes, the statistics below are sent too.</p>
+    <p>You can delete saved teams and rule presets in the app. To delete everything, clear this site's data in
+      your browser. On Android, an installed SpikeSheet shares its storage with the browser that runs it, usually
+      Chrome, so clear the site's data there. An app added to an iPhone or iPad home screen keeps its own copy,
+      which goes when you delete the app from the home screen, not when you clear Safari.</p>
+
+    <h2>What usage statistics hold</h2>
+    <p>They show which parts of the app are used and where it fails, so it can be improved. None are sent before you
+      say yes. After that, Google Analytics receives:</p>
+    <ul>
+      <li><strong>Screens and pages:</strong> which ones you open, for how long, and the page or campaign link
+        that brought you here. Google can also note how far you scroll, and which links and downloads you open.</li>
+      <li><strong>Buttons and actions:</strong> such as sharing, printing, undo, timeouts, substitutions and cards.
+        The set and the side of the court can be included, never the player. If you send feedback, it is
+        counted with its category and whether you left an email address, never the text or the address.</li>
+      <li><strong>Settings:</strong> each one you change, and its new value.</li>
+      <li><strong>Matches:</strong> best of 3 or 5, the main rules, how many players each team lists, set scores, which
+        side won, how it ended if it ended early, and how long it took.</li>
+      <li><strong>Team colours:</strong> only the ready-made ones you tap, not a colour you mix yourself.</li>
+      <li><strong>Errors and speed:</strong> the browser's error message, where in the code it happened, and how
+        fast the app loads and responds.</li>
+      <li><strong>Your device:</strong> its type, make and model, system, screen size, browser and language, the app version, whether the
+        app is installed, and whether you are online.</li>
+      <li><strong>Your approximate place:</strong> Google uses your internet address to work it out and to filter
+        out spam, then discards the address.</li>
+      <li><strong>A random ID:</strong> it tells Google that two visits came from the same browser. It is kept in this
+        site's own cookies, <code>_ga</code> and one that starts with <code>_ga_</code>, for up to 2 years. They are
+        set only after a yes.</li>
+    </ul>
+    <p><strong>Never sent:</strong> team names, jersey numbers, share links and the text of your feedback.</p>
+    <p>If you say yes, it also counts what you did since opening the page, unless you had said no before. Until
+      version 5.02 the app counted its use without asking. The IDs from that time are deleted from your device when
+      you open it again.</p>
+    <p>Google processes this data for SpikeSheet. Google's advertising features are switched off here, so it is not
+      joined to your Google account. Read
+      <a href="https://policies.google.com/technologies/partner-sites">how Google uses information from sites or
+      apps that use its services</a>.</p>
+    <p>Google keeps this detail for 14 months, and the random ID until 14 months after your last visit. It keeps
+      combined totals, such as the number of visits, for longer.</p>
+
+    <h2>Feedback you send</h2>
+    <p>When you press Send on the feedback form, it sends your message and its category, your email address if you
+      give one, the app version, whether the app is installed, and your browser and device type. Your answer about
+      usage statistics makes no difference here.</p>
+    <p>The message goes through Web3Forms to Menon Pranto's email inbox. Web3Forms also sees your internet address,
+      and keeps messages for up to three years. Read
+      <a href="https://web3forms.com/privacy">the Web3Forms privacy policy</a>.</p>
+
+    <h2>Share links</h2>
+    <p>When you share a team or your rules, they are inside the link itself. The link goes only where you send it,
+      and anyone who has it can open them. Sharing a result uses your phone's own share menu or the clipboard.</p>
+
+    <h2>The website</h2>
+    <p>SpikeSheet is hosted on GitHub Pages. GitHub logs visitors' internet addresses for security. Read
+      <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">what
+      GitHub Pages collects</a>. Everything the app sends travels over an encrypted HTTPS connection.</p>
+
+    <h2>Children</h2>
+    <p>SpikeSheet is not aimed at children under 13. It does not ask for anyone's name or age. The team names and
+      jersey numbers a scorer types stay on the device unless the scorer shares them.</p>
+
+    <h2>Questions and deletion</h2>
+    <p>Use &ldquo;Send feedback&rdquo; in the app, and leave your email address if you want an answer. You can also
+      write on <a href="https://github.com/watermenon09/VolleyballReferee/issues">the project's issues page on
+      GitHub</a>, which everyone can read.</p>
+    <ul>
+      <li><strong>A feedback message</strong> can be deleted from the inbox on request. Say when you sent it.</li>
+      <li><strong>Usage statistics</strong> carry a random ID, not a name. Switching them off stops the counting and
+        deletes the ID from your device. What was already counted stays with Google for the time given above.</li>
+    </ul>
+
+    <h2>Changes to this page</h2>
+    <p>Last changed 30 December 2026. Every version is public in
+      <a href="https://github.com/watermenon09/VolleyballReferee/commits/main/privacy.html">its history on
+      GitHub</a>.</p>
+
+  </div>
+
+  <footer class="guide-foot">
+    <div class="guide-morelinks">
+      <a href="./">Open SpikeSheet</a>
+      <a href="guides/">Volleyball guides</a>
+      <a href="https://github.com/watermenon09/VolleyballReferee">Source on GitHub</a>
+    </div>
+  </footer>
+
+</article>
+
+</body>
+</html>

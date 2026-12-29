@@ -139,7 +139,7 @@ const TEAM_PLAYERS_MAX = 30;
 const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
 const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
 
-const APP_VERSION = 'v5.01';
+const APP_VERSION = 'v5.02';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -147,6 +147,17 @@ const APP_VERSION = 'v5.01';
 // fetch('./CHANGELOG.md'): fetching would need the raw file added to sw.js's APP_SHELL to work
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
+    {
+        version: 'v5.02',
+        date: 'Dec 30, 2026',
+        changes: [
+            'SpikeSheet now asks before it counts how it is used. Until you say yes, nothing is sent, and you can change your answer in Settings.',
+            'A new privacy page says in plain words what stays on your device and what does not.',
+            'Fixed: when Start match finds a mistake in the setup, the page now takes you to the message. On a phone it was often out of sight.',
+            'On Android, the Back button closes what you opened, such as Settings or a substitution, instead of leaving the app.',
+            'SpikeSheet has a new icon. If you installed the app, it can take a while to change. On an iPhone, you may have to add it to the home screen again.'
+        ]
+    },
     {
         version: 'v5.01',
         date: 'Dec 29, 2026',
@@ -371,8 +382,9 @@ function takeShareFromHash() {
     return h.slice(7);
 }
 let _pendingShare = typeof window.__vbShare === 'string' ? window.__vbShare : takeShareFromHash();
-window.addEventListener('hashchange', () => {
-    const p = takeShareFromHash(); // in-page anchors fire hashchange too
+// popstate comes first, and Google's tag reads the address on it.
+for (const type of ['popstate', 'hashchange']) window.addEventListener(type, () => {
+    const p = takeShareFromHash(); // in-page anchors fire both
     if (p !== null) handleIncomingShare(p, 'link');
 });
 
@@ -1591,6 +1603,7 @@ function init() {
 // including returning users and installed/standalone launches (owner decision, 31-Aug-2026:
 // "homepage should always show unless a preexisting match was running"). There is deliberately
 // NO 'has used this app before' flag: the only question asked is whether a match is restorable.
+// That stands for the website. The Android app's start address asks for setup with ?start=setup.
 function routeInitialScreen() {
     let restored = false;
     try {
@@ -1611,7 +1624,8 @@ function routeInitialScreen() {
         });
     }
     try {
-        if (!restored) showScreen(_pendingShare !== null ? 'setup' : 'home');
+        const toSetup = _pendingShare !== null || /[?&]start=setup(&|$)/.test(location.search);
+        if (!restored) showScreen(toSetup ? 'setup' : 'home');
     } finally {
         // MUST run even if showScreen() throws. While data-entry is set the gate's own rule
         // hides #home, and #setup is `hidden` in the markup — so skipping this leaves the page
@@ -1744,7 +1758,7 @@ function initInstallBanner() {
                 if (!entries.some(e => e.isIntersecting)) return;
                 obs.disconnect();                       // one-shot
                 markSeen();
-            }, { threshold: 0.2 });
+            }, { threshold: 0.2, rootMargin: '0px 0px -200px' }); // not while the question about statistics covers it
             io.observe(banner);
         };
         return;
@@ -3241,11 +3255,11 @@ const sheetFileName = () => {
 };
 
 function printSheet() {
+    track('sheet_export', { format: 'print' }); // before the title below, which holds the team names
     const title = document.title;
     document.title = sheetFileName(); // the name a browser gives the PDF
     window.addEventListener('afterprint', () => { document.title = title; }, { once: true });
     window.print();
-    track('sheet_export', { format: 'print' });
 }
 
 async function saveFile(name, type, text) {
@@ -4042,6 +4056,15 @@ function initPresets() {
     refreshPresetUI();
 }
 
+// On a phone the button stays in reach while the message is further down the page. Focus takes the person
+// to it, and a screen reader reads it out.
+function showErrors(box, errors) {
+    box.innerHTML = '<strong>Please fix the following:</strong><ul>' + errors.map(e => `<li>${escapeHtml(e)}</li>`).join('') + '</ul>';
+    box.classList.remove('hidden');
+    box.tabIndex = -1;
+    box.focus();
+}
+
 function startMatch() {
     const team1Name = document.getElementById('team1Name').value || 'Team A';
     const team2Name = document.getElementById('team2Name').value || 'Team B';
@@ -4059,12 +4082,7 @@ function startMatch() {
     const errors = validateSetup(team1Name, team2Name, team1Players, team2Players, team1Captain, team2Captain, team1Libero, team2Libero);
 
     const errorDiv = document.getElementById('setupError');
-    if (errors.length > 0) {
-        errorDiv.innerHTML = '<strong>Please fix the following errors:</strong><ul>' +
-            errors.map(e => `<li>${escapeHtml(e)}</li>`).join('') + '</ul>';
-        errorDiv.classList.remove('hidden');
-        return;
-    }
+    if (errors.length > 0) return showErrors(errorDiv, errors);
 
     errorDiv.classList.add('hidden');
     hideNotice();
@@ -4310,6 +4328,7 @@ function stashModalInvoker(e) {
 }
 
 const _modalInvokerFor = new Map(); // modalId -> element to refocus when that modal closes
+const _modalWatchers = new Map(); // modalId -> CloseWatcher, so Android Back closes the dialog
 
 // Watches ONE modal's `class` attribute. attributeOldValue lets the callback compare the NET
 // transition across the whole batch (mutations[0].oldValue, the true "before") against the live
@@ -4338,6 +4357,14 @@ function onModalOpen(modalEl) {
     if (!_modalInvokerFor.has(modalEl.id)) _modalInvokerFor.set(modalEl.id, _lastModalInvoker || document.activeElement);
     _lastModalInvoker = null;
 
+    // Escape never reaches the watcher: handleModalKeydown cancels it, so one press closes one dialog.
+    const closeFn = MODAL_ESCAPE_CLOSERS[modalEl.id];
+    if (closeFn && window.CloseWatcher) {
+        const watcher = new window.CloseWatcher();
+        watcher.onclose = closeFn;
+        _modalWatchers.set(modalEl.id, watcher);
+    }
+
     // Focus the container, not the first control — lets a screen reader announce the dialog's
     // aria-labelledby title, rather than the jarring result of pre-focusing a "Close"/"Cancel"
     // button. Tab then moves to the first real control (see trapModalTab).
@@ -4348,6 +4375,8 @@ function onModalOpen(modalEl) {
 function onModalClose(modalEl) {
     const invoker = _modalInvokerFor.get(modalEl.id) || null;
     _modalInvokerFor.delete(modalEl.id);
+    _modalWatchers.get(modalEl.id)?.destroy();
+    _modalWatchers.delete(modalEl.id);
     // Another dialog is still open: focus stays in it. If this one opened it (a card, then the
     // substitution it calls for), focus later goes back to where this one was opened from.
     const next = document.querySelector('.modal:not(.hidden)');
@@ -4619,12 +4648,7 @@ function confirmRotationSetup() {
     if (_fixingLineup && !errors.length) errors.push(...[1, 2].map(lineupFixProblem).filter(Boolean));
 
     const errorDiv = document.getElementById('rotationSetupError');
-    if (errors.length > 0) {
-        errorDiv.innerHTML = '<strong>Please fix the following:</strong><ul>' +
-            errors.map(e => `<li>${escapeHtml(e)}</li>`).join('') + '</ul>';
-        errorDiv.classList.remove('hidden');
-        return;
-    }
+    if (errors.length > 0) return showErrors(errorDiv, errors);
 
     errorDiv.classList.add('hidden');
     if (_fixingLineup) return saveLineupFix();
@@ -6095,7 +6119,7 @@ function updateDisplay() {
 
     document.getElementById('timelineSetNumber').textContent = state.currentSet;
 
-    const serveIcon = '<img src="icons/volleyball.png" class="first-serve-icon" alt="First serve">';
+    const serveIcon = '<svg class="first-serve-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" role="img" aria-label="First serve"><circle cx="12" cy="12" r="10"/><path d="M12 2c3 4.5 3 15.5 0 20M2.5 9c5 2.5 14 2.5 19 0M3.5 17c4.5-3.5 12.5-3.5 17 0"/></svg>';
     document.getElementById('timelineTeam1Label').innerHTML = state.firstServer === 1 ? serveIcon : '';
     document.getElementById('timelineTeam2Label').innerHTML = state.firstServer === 2 ? serveIcon : '';
 

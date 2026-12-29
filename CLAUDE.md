@@ -8,8 +8,7 @@ No build system or dependencies **for development**. `open index.html` is a quic
 **verify over HTTP** (`python3 -m http.server 8000`) — `file://` cannot follow `guides/` or `../`
 links and never registers the SW. On `localhost`/`127.0.0.1`/`[::1]`, `index.html` deliberately
 unregisters the SW and clears its caches (stale cache-first assets masked edits): test offline at
-`http://app.localhost:8000` (sends real analytics). Guides
-lack the `ANALYTICS_DISABLED` guard, so local guide loads send real page_views. `http.server` sends
+`http://app.localhost:8000` (sends real analytics, if you say yes there). `http.server` sends
 no `Cache-Control`, so a browser reused across sessions can run a **stale `app.js` even with the SW
 off** — check `APP_VERSION` in the page before trusting a test run.
 
@@ -35,7 +34,7 @@ protection rule names the new one.
 
 ### The deploy minifies; the repo does not (v4.27)
 
-**`app.js`, `styles.css` and `court.css` are minified in CI, in the runner's checkout only** — nothing is
+**`app.js`, `usage.js`, `styles.css` and `court.css` are minified in CI, in the runner's checkout only** — nothing is
 committed and no dependency enters local dev (figures: `CHANGELOG.md` v4.27/v4.29). **Do not
 "simplify" this into a committed build output or a repo-level toolchain** — that is the maintenance
 cost the vanilla-JS, no-build-step decision exists to avoid.
@@ -51,7 +50,7 @@ cost the vanilla-JS, no-build-step decision exists to avoid.
   growth, raise the ceiling deliberately. `index.html`'s stale-cache net probes
   `window.showScreen`/`window.startMatch` by name, and a line after `app.js` probes `applyUi` — never
   rename them.
-- **The minify step is a hardcoded filename list** and the gate checks only those three outputs, so
+- **The minify step is a hardcoded filename list** and the gate checks only three of the outputs, so
   **neither detects a new asset left unminified.** A new deployed `.js`/`.css` file goes in **both**
   that step and `APP_SHELL`. The `guides/*.html` pages deliberately add none.
 - **`index.html` and `sw.js` are deliberately NOT minified** — inline-script risk outweighs the
@@ -89,7 +88,7 @@ are correct:
   OG/Twitter and JSON-LD in `index.html` and `guides/*.html`; `sitemap.xml`; `robots.txt`), as do
   `github.com/watermenon09/VolleyballReferee` links. "Finishing the rename" breaks links and unfurls.
 - **Every `localStorage` key keeps its `vb-` prefix** (`vb-settings`, `vb-match-state`,
-  `vb-match-history`, `vb-team-colors`, `vb-install-dismissed`, `vb-saved-teams`, `vb-rule-presets`, `vb-new-look-seen`); renaming one silently wipes users'
+  `vb-match-history`, `vb-team-colors`, `vb-install-dismissed`, `vb-saved-teams`, `vb-rule-presets`, `vb-new-look-seen`, `vb-usage`); renaming one silently wipes users'
   data or re-shows the one-time iOS install banner. Never rebrand a storage key. `vb-match-state` is
   also hard-coded in `index.html`'s `<head>` entry gate, independently of `STORAGE_KEY`.
 - **The `vbref-` SW cache prefix stays** — it is internal, and `sw.js`'s cleanup filters on
@@ -110,7 +109,10 @@ the SPA:
   `/VolleyballReferee/` subpath and locally
 - `sw.js` — service worker; `fonts/` — self-hosted woff2 (Archivo for `court.css`; Big Shoulders Display and
   Saira Semi Condensed for the original look and the match sheet), all in `APP_SHELL`
-- `icons/` — app icon, `result-screen.webp` and `result-court.webp` (homepage, one for each look,
+- `usage.js` — asks before Google Analytics, on the app, the guides and `privacy.html` (see its section)
+- `privacy.html` — the privacy policy Google Play links to; linked from Settings and the homepage, and in `APP_SHELL`
+- `icons/` — the app icon (`app-192`/`app-512` rounded, `app-full-512` square to the edge for phones, which cut
+  their own shape; `volleyball.png` is a copy of `app-192`, kept only for pages cached before v5.02), `result-screen.webp` and `result-court.webp` (homepage, one for each look,
   precached), `social-card.png` (unfurls only)
 - `guides/` — static rules pages (hub + one per topic) on `../styles.css`, **without** `app.js`, so
   their gtag keeps its automatic page_view — never copy `index.html`'s `send_page_view: false`
@@ -370,7 +372,7 @@ cross-origin requests (Analytics) are not intercepted and fail silently offline 
 in both looks** (Settings > Original look).
 
 - **`classicOn()` is the only rule:** the setting, or a live match without `state.courtUi` (begun before v5.0).
-  `applyUi()` applies it. The first-paint script in `index.html` and in every `guides/` page is the same rule written again,
+  `applyUi()` applies it. The first-paint script in `index.html` in `privacy.html` and in every `guides/` page is the same rule written again,
   so the page does not flash: change all of them together; `tests/look.test.mjs` compares them.
 - **Selectors in `court.css` repeat those in `styles.css` on purpose:** equal weight, later file wins. It also beats
   every `@media` rule in `styles.css`, so anything restyled there needs its own responsive values there.
@@ -397,7 +399,7 @@ in both looks** (Settings > Original look).
   `.ms *`: `drawSheet()` measures the sheet on screen, and a taller one prints smaller.
 - **The one-time notice waits for a free toast** (`applyUi()`): another message may be the only warning that a match was
   not kept.
-- **To put everyone back on the original,** make `classicOn()` and every first-paint script (`index.html` and each `guides/` page) answer "original"
+- **To put everyone back on the original,** make `classicOn()` and every first-paint script (`index.html`, `privacy.html` and each `guides/` page) answer "original"
   and bump `sw.js`. Changing the default does not work: `saveSettings()` stores every key.
 
 ### Design tokens (v4.10)
@@ -451,6 +453,10 @@ close functions leaks on exactly those paths. Observing the class attribute catc
 The observer compares the **net transition across the mutation batch** (`mutations[0].oldValue` vs the
 live `classList`), so a redundant re-hide of an already-hidden modal cannot fire a phantom close.
 
+**Android's Back button uses the same table (v5.02):** `onModalOpen()` makes a `CloseWatcher` that calls the dialog's
+Escape function, and `onModalClose()` destroys it. The `preventDefault()` on Escape in `handleModalKeydown()` is what stops
+the browser from closing a second dialog with the same press.
+
 **The Escape table (`MODAL_ESCAPE_CLOSERS`) has three deliberate omissions. Do not "complete" it:**
 
 - **`#deciderSwitchModal`** — its only close function sets `state.deciderSideSwitched = true` and calls
@@ -499,6 +505,22 @@ called from `trackScreen()` — the one function that already fires at every scr
 runs ahead of all analytics code there (the `ANALYTICS_DISABLED` local-dev check and the
 `typeof window.gtag` guard), so neither local dev nor an ad blocker can strand the button; only the
 `_currentScreen` dedupe returns earlier.
+
+### Asking before Analytics (v5.02)
+
+Google's script is loaded by `usage.js` alone, after a yes. The inline `gtag` lines on each page only queue in memory,
+so `track()` may be called at any time.
+
+- **`vb-usage` is `'yes'`, `'no'` or absent** (not asked yet). Any `<input type="checkbox" data-usage>` is a switch for it.
+- **Never put the `googletagmanager.com` tag back on a page:** a test fails if one has it. A new page copies the
+  `usage.js` line and the inline lines from a guide.
+- **The bar shows on `#home`, `#setup`, the guides and `privacy.html`, never during a match** (CSS on `body[data-screen]`).
+  `--usage-h` holds its height; anything fixed or sticky at the bottom of those screens has to add it.
+- **No turning into yes cuts the queue** to `js`, `config` and the last `set`. The `set` must stay: without it Google
+  reads `document.title`, which `printSheet()` fills with the team names.
+- **`allow_google_signals: false` in every `config` line** beats the Analytics account, where signals are on.
+- **`privacy.html` says what is sent.** A new `track()` event or parameter, or a new outside service, changes that page too,
+  and its "Last changed" date.
 
 ### Screen tracking / virtual page views (v4.21)
 
@@ -570,6 +592,8 @@ match always wins and routes to its own screen exactly as before.
   restorable.
 - **`matchOver` counts as restorable**, so reloading on the result screen shows the result, not
   the homepage.
+- **`?start=setup` lands on `#setup`** (v5.02), for the Android app's start address only. The head gate and
+  `routeInitialScreen()` both read it: change them together.
 - **`#home` is a `<body>` child, NOT inside `.container`.** `.container` caps at 800px and
   carries the app-bar top padding — both wrong for a full-width homepage. `showScreen()` stamps
   `document.body.dataset.screen`, and CSS collapses `.container` (and un-fixes `.credits`) on
@@ -753,8 +777,7 @@ Safari's, so a link opened in Safari cannot reach it.
 - **The `#share=` strip in the `<head>` gate must stay ABOVE the gtag tag, in its own `try`.** gtag
   stamps its hits with `document.location`; this is why roster data never reaches GA. Never move it
   into `app.js` alone, and never switch to a query string (SW navigation cache key, server logs).
-  **Known gap:** with GA4 Enhanced Measurement "browser history events" on, a hash pasted into an
-  already-open tab can be seen by gtag before the `hashchange` strip — keep that toggle off.
+  A link pasted into an open tab is stripped on `popstate`, which comes before `hashchange` and which gtag listens to (v5.02).
 - **`takeShareFromHash()` / `_pendingShare` live at top level, outside `init()`:** the stale-
   `index.html` fallback (no `window.__vbShare`) and the `hashchange` path.
 - **`handleIncomingShare()` never calls `showScreen()`, never touches `state`, never calls

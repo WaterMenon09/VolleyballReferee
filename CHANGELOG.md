@@ -7,6 +7,28 @@ and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 v5.0 is the one jump: the redesign.
 
+## v5.02 — 2026-12-30
+
+Asks before it counts anything, and gets the site ready for an Android app on Google Play.
+
+### Added
+
+- **A question before Google Analytics runs.** Until now it ran for everyone. The new `usage.js` loads Google's script only after a yes, on the app, the guides and the privacy page. It asks on the homepage, on match setup, on the guides and on the privacy page, never during a match. Both answers are one tap, and a switch in Settings changes the answer later. Fewer visits will show up in Analytics from this release on.
+- **`privacy.html`**: what stays on the device, what is counted after a yes, what the feedback form sends, how long each is kept and how to have it deleted. Google Play requires such a page. It is linked from Settings and the homepage, and opens offline.
+- **Android's Back button closes the open dialog** instead of leaving the app, through the browser's own `CloseWatcher` (Chrome 126 and later). In other browsers Back does what it did before. The set break, the deciding-set switch and the first-serve question still have to be answered.
+- `?start=setup` opens match setup instead of the homepage. The Android app will start there; the website and the installed web app still open on the homepage.
+
+### Changed
+
+- **A new app icon**, drawn for SpikeSheet. The old one's clear background did not suit phones, which cut icons into their own shape.
+- Google's advertising features are switched off in the code, whatever the Analytics account says.
+
+### Fixed
+
+- On a phone, a refused **Start match** or lineup showed its message further down the page, often out of sight, so the tap seemed to do nothing. The page now moves to the message and a screen reader reads it out.
+- Opening a team link in a tab that already had SpikeSheet open could show the link, with the team's name and numbers, to Google Analytics before the app removed it from the address.
+- Printing a match sheet was counted while the page title held both team names.
+
 ## v5.01 — 2026-12-29
 
 A scoresheet to print, and a homepage that says what people search for.

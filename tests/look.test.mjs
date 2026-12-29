@@ -180,14 +180,14 @@ test('the first-paint script and app.js pick the same look', () => {
     }
 });
 
-test('every guide page picks its look with the same script as the app', () => {
-    const dir = new URL('../guides/', import.meta.url);
-    const pages = readdirSync(dir).filter(f => f.endsWith('.html'));
-    assert.equal(pages.length, 7);
-    for (const f of pages) {
-        const page = readFileSync(new URL(f, dir), 'utf8');
+test('every guide page and the privacy page pick their look with the same script as the app', () => {
+    const root = new URL('../', import.meta.url);
+    const guides = readdirSync(new URL('guides/', root)).filter(f => f.endsWith('.html')).map(f => 'guides/' + f);
+    assert.equal(guides.length, 7);
+    for (const f of [...guides, 'privacy.html']) {
+        const page = readFileSync(new URL(f, root), 'utf8');
         assert.equal(page.match(/id="courtCss">\s*<script>([\s\S]*?)<\/script>/)?.[1], FIRST_PAINT, f);
-        assert.ok(page.indexOf('../styles.css"') < page.indexOf('../court.css"'), f);
+        assert.ok(page.indexOf('styles.css"') < page.indexOf('court.css"'), f);
     }
 });
 
