@@ -12,7 +12,7 @@
     <meta name="apple-mobile-web-app-title" content="SpikeSheet">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#10292d">
-    <title>SpikeSheet — Free Volleyball Scoreboard &amp; Scoresheet App</title>
+    <title>SpikeSheet — Free Volleyball Scoresheet, Scoreboard &amp; Tracker</title>
     <link rel="icon" type="image/png" href="icons/volleyball.png">
     <link rel="apple-touch-icon" href="icons/volleyball.png">
     <script>
@@ -72,7 +72,7 @@
       } catch (e) {}
     </script>
     <link rel="manifest" href="./manifest.webmanifest">
-    <meta name="description" content="Free volleyball scoreboard and scoresheet app. Track scores, rotations, substitutions, libero and timeouts under FIVB rules — in your browser, offline, with no sign-up.">
+    <meta name="description" content="Free volleyball scoresheet, scoreboard and match tracker. Scores, rotations, substitutions, libero and timeouts under FIVB rules — in your browser, offline, with no sign-up.">
     <!-- The canonical URL. Every og:/twitter: URL below keeps the full /VolleyballReferee/ path
          ON PURPOSE: the app was renamed to SpikeSheet in v4.23 but the repo and Pages URL
          deliberately did not move. "Finishing the rename" here produces a dead link and a
@@ -82,15 +82,15 @@
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="SpikeSheet">
     <meta property="og:url" content="https://watermenon09.github.io/VolleyballReferee/">
-    <meta property="og:title" content="SpikeSheet — Free Volleyball Scoreboard &amp; Scoresheet App">
-    <meta property="og:description" content="Free volleyball scoreboard and scoresheet app. Track scores, rotations, substitutions, libero and timeouts under FIVB rules — in your browser, offline, with no sign-up.">
+    <meta property="og:title" content="SpikeSheet — Free Volleyball Scoresheet, Scoreboard &amp; Tracker">
+    <meta property="og:description" content="Free volleyball scoresheet, scoreboard and match tracker. Scores, rotations, substitutions, libero and timeouts under FIVB rules — in your browser, offline, with no sign-up.">
     <meta property="og:image" content="https://watermenon09.github.io/VolleyballReferee/icons/social-card.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="SpikeSheet — the volleyball scoresheet that knows the rules. A deciding-set scoreboard showing 16-14.">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="SpikeSheet — Free Volleyball Scoreboard &amp; Scoresheet App">
-    <meta name="twitter:description" content="Free volleyball scoreboard and scoresheet app. Track scores, rotations, substitutions, libero and timeouts under FIVB rules — in your browser, offline, with no sign-up.">
+    <meta name="twitter:title" content="SpikeSheet — Free Volleyball Scoresheet, Scoreboard &amp; Tracker">
+    <meta name="twitter:description" content="Free volleyball scoresheet, scoreboard and match tracker. Scores, rotations, substitutions, libero and timeouts under FIVB rules — in your browser, offline, with no sign-up.">
     <meta name="twitter:image" content="https://watermenon09.github.io/VolleyballReferee/icons/social-card.png">
     <meta name="twitter:image:alt" content="SpikeSheet — the volleyball scoresheet that knows the rules. A deciding-set scoreboard showing 16-14.">
     <!-- Structured data. Static on purpose: crawlers and AI answer engines may not run JS.
@@ -109,7 +109,7 @@
           "applicationCategory": "SportsApplication",
           "operatingSystem": "Any (web browser)",
           "browserRequirements": "Requires JavaScript.",
-          "description": "Free volleyball scoreboard and scoresheet app. Track scores, rotations, substitutions, libero and timeouts under FIVB rules — in your browser, offline, with no sign-up.",
+          "description": "Free volleyball scoresheet, scoreboard and match tracker. Scores, rotations, substitutions, libero and timeouts under FIVB rules — in your browser, offline, with no sign-up.",
           "screenshot": "https://watermenon09.github.io/VolleyballReferee/icons/social-card.png",
           "isAccessibleForFree": true,
           "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -211,8 +211,8 @@
         <div class="home-wrap">
           <p class="eyebrow home-eyebrow home-eyebrow-hero">Free · Offline · No sign-up</p>
           <h1 class="home-h1">The volleyball scoresheet<br><em>that knows the rules</em></h1>
-          <p class="home-sub">Scores, rotations, substitutions, libero and timeouts — tracked and
-            enforced under FIVB rules, in your browser. Nothing to install, and it works courtside
+          <p class="home-sub">A scoresheet and match tracker in your browser. Scores, rotations,
+            substitutions, libero and timeouts all follow FIVB rules, and it works courtside
             without signal.</p>
           <div class="home-cta-row">
             <button id="homeStartBtn" class="btn btn-primary btn-xl">Start scoring</button>
@@ -263,7 +263,8 @@
             <li class="home-card reveal">
               <h3>A match sheet you can print</h3>
               <p>Every serve, substitution, timeout and card, laid out like the international
-                scoresheet. Print it, save it as a PDF, or export the match.</p>
+                scoresheet. Print it, save it as a PDF, or export the match. Need one on paper? Print a
+                <a href="guides/volleyball-scoresheet.html">blank scoresheet</a>.</p>
             </li>
           </ul>
         </div>
@@ -419,6 +420,10 @@
             <li><a class="guide-tile" href="guides/how-to-keep-score-in-volleyball.html">
               <span class="guide-tile-h">How to keep score</span>
               <span class="guide-tile-d">Rally scoring, sets, deuce and the 15-point deciding set.</span>
+            </a></li>
+            <li><a class="guide-tile" href="guides/volleyball-scoresheet.html">
+              <span class="guide-tile-h">Scoresheet to print</span>
+              <span class="guide-tile-d">A blank volleyball score sheet, a completed example, and how to fill it in.</span>
             </a></li>
             <li><a class="guide-tile" href="guides/volleyball-substitution-rules.html">
               <span class="guide-tile-h">Substitution rules</span>
@@ -1023,7 +1028,7 @@
 
     <div id="appNotice" class="app-notice"><span id="appNoticeText"></span><button type="button" id="appNoticeUndo" class="app-notice-btn hidden">Undo</button><button type="button" id="appNoticeClose" class="app-notice-btn" aria-label="Dismiss">&times;</button></div>
     <div id="appLive" class="sr-only" role="status" aria-live="polite"></div>
-    <footer class="credits">v5.0 | Created by Menon Pranto</footer>
+    <footer class="credits">v5.01 | Created by Menon Pranto</footer>
 
     <script src="app.js"></script>
     <!-- For one load after the update this page runs with the previous app.js, which has no switch: stay original. -->

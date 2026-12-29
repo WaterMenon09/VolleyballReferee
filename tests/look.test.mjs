@@ -183,7 +183,7 @@ test('the first-paint script and app.js pick the same look', () => {
 test('every guide page picks its look with the same script as the app', () => {
     const dir = new URL('../guides/', import.meta.url);
     const pages = readdirSync(dir).filter(f => f.endsWith('.html'));
-    assert.equal(pages.length, 6);
+    assert.equal(pages.length, 7);
     for (const f of pages) {
         const page = readFileSync(new URL(f, dir), 'utf8');
         assert.equal(page.match(/id="courtCss">\s*<script>([\s\S]*?)<\/script>/)?.[1], FIRST_PAINT, f);
