@@ -528,7 +528,7 @@ body[data-screen="scoreboard"] { overflow: visible; } /* html still clips sidewa
 
 /* ══ Setup and lineups: the same two halves, headed by the team's colour ══════════ */
 body[data-screen="setup"], body[data-screen="rotationSetup"] { overflow: visible; } /* or the button below cannot stick */
-html:has(body:is([data-screen="setup"], [data-screen="rotationSetup"])) { scroll-padding: calc(var(--bar) + 8px) 0 104px; } /* a field reached with Tab must not end up behind the button */
+html:has(body:is([data-screen="setup"], [data-screen="rotationSetup"])) { scroll-padding: calc(var(--bar) + 8px) 0 calc(104px + var(--usage-h, 0px)); } /* a field reached with Tab must not end up behind the button */
 body[data-screen="setup"] .container, body[data-screen="rotationSetup"] .container { max-width: 1180px; padding: var(--bar) 0 0; }
 #setup .screen-head, #rotationSetup .screen-head { margin: 0; padding: var(--sp-2) var(--sp-4) var(--sp-4); text-align: left; }
 #setup h2, #rotationSetup h2 { margin: 0; font: 750 1.6rem/1.15 var(--font-body); text-align: left; }
@@ -585,7 +585,7 @@ body[data-screen="setup"] .container, body[data-screen="rotationSetup"] .contain
 
 /* The way on is always in reach: it stays at the bottom while the page scrolls behind it */
 #startMatch, #confirmRotation {
-    position: sticky; bottom: calc(var(--sp-5) + env(safe-area-inset-bottom, 0px)); z-index: 10; /* closer to the edge, Safari paints its toolbar in the button's colour */
+    position: sticky; bottom: max(var(--sp-5) + env(safe-area-inset-bottom, 0px), var(--usage-h, 0px) + 6px); z-index: 10; /* closer to the edge, Safari paints its toolbar in the button's colour */
     width: calc(100% - 2 * var(--sp-4)); max-width: none; margin: 20px var(--sp-4) 0;
     box-shadow: 0 0 0 6px var(--hall);
 }
@@ -668,7 +668,7 @@ body > .rotation-setup-pos, body > .available-player { background: var(--raised)
     #setup:not(.hidden), #rotationSetup:not(.hidden) { animation-name: appear; } /* the usual entrance moves the page, and a fixed button with it */
     /* too low for a bar at the bottom: the button goes into the app bar, between the logo and the icons */
     body:is([data-screen="setup"], [data-screen="rotationSetup"]) .container { z-index: auto; }
-    html:has(body:is([data-screen="setup"], [data-screen="rotationSetup"])) { scroll-padding-bottom: 8px; }
+    html:has(body:is([data-screen="setup"], [data-screen="rotationSetup"])) { scroll-padding-bottom: calc(8px + var(--usage-h, 0px)); }
     #startMatch, #confirmRotation {
         position: fixed; z-index: calc(var(--z-bar) + 1); top: calc(env(safe-area-inset-top, 0px) + 4px); bottom: auto;
         left: calc(160px + env(safe-area-inset-left, 0px)); right: calc(216px + env(safe-area-inset-right, 0px));
@@ -958,6 +958,7 @@ html[data-js] .reveal { opacity: 1; transform: none; transition: none; }
 .home-outro { padding: clamp(56px, 8vw, 112px) 0; text-align: left; }
 .home-outro .home-sub { margin-inline: 0; }
 .home-outro-h { font-size: clamp(2.6rem, 9vw, 6rem); }
+.usage-ask a { padding-block: 14px; } /* 44px to tap; Archivo's lines are lower than the original's */
 .home-foot-links { justify-content: flex-start; margin-top: var(--sp-4); }
 .home-foot-links a, .home-linkish { font: 600 1rem/1 var(--font-body); color: var(--chalk); text-decoration: underline; text-decoration-color: var(--line); text-decoration-thickness: 1px; text-underline-offset: 6px; }
 

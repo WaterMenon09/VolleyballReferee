@@ -13,8 +13,8 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#10292d">
     <title>SpikeSheet — Free Volleyball Scoresheet, Scoreboard &amp; Tracker</title>
-    <link rel="icon" type="image/png" href="icons/volleyball.png">
-    <link rel="apple-touch-icon" href="icons/volleyball.png">
+    <link rel="icon" type="image/png" href="icons/app-192.png">
+    <link rel="apple-touch-icon" href="icons/app-full-512.png">
     <script>
       // ── Entry gate ──────────────────────────────────────────────────────────────
       // #home is the default-visible screen in the markup, so a crawler or a no-JS load
@@ -28,7 +28,7 @@
       // restoreSavedMatch()'s return value and then drops this attribute.
       //
       // Share links (v4.31): a #share= fragment carries a roster or rule preset. Strip it HERE,
-      // above the gtag tag, so no GA hit ever sees it in document.location; app.js picks the
+      // above the gtag lines, so no GA hit ever sees it in document.location; app.js picks the
       // payload up from window.__vbShare. location.search (campaign params) is kept. The gate
       // attribute is set because the import lands on #setup, so #home must not flash first.
       try {
@@ -38,6 +38,8 @@
           history.replaceState(null, '', location.pathname + location.search);
           document.documentElement.setAttribute('data-entry', 'app');
         }
+        // The Android app starts at ?start=setup, which app.js answers with match setup.
+        if (/[?&]start=setup(&|$)/.test(location.search)) document.documentElement.setAttribute('data-entry', 'app');
       } catch (e) {}
       try {
         if (localStorage.getItem('vb-match-state')) {
@@ -149,7 +151,7 @@
             {
               "@type": "Question",
               "name": "Where does my match data go?",
-              "acceptedAnswer": { "@type": "Answer", "text": "On your own device, unless you choose to share it. Matches, history, saved teams, rule presets, team colours and settings are stored in your own browser. SpikeSheet has no server of its own, so clearing your browser data clears them. Google Analytics counts how the app is used: that includes set scores, match length and settings, but never team names or jersey numbers. A share link for a team or a rule preset carries that one item inside the link itself, so it goes only where you send the link." }
+              "acceptedAnswer": { "@type": "Answer", "text": "On your own device, unless you choose to share it. Matches, history, saved teams, rule presets, team colours and settings are stored in your own browser. SpikeSheet has no server of its own, so clearing your browser data clears them. An app on an iPhone home screen keeps its own copy, which goes when you delete it there. If you say yes when the app asks, Google Analytics counts how it is used: that includes set scores, match length and settings, but never team names or jersey numbers. You can change your answer in Settings. A share link for a team or a rule preset carries that one item inside the link itself, so it goes only where you send the link." }
             },
             {
               "@type": "Question",
@@ -161,8 +163,9 @@
       ]
     }
     </script>
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-RBPL9H3D0Y"></script>
+    <!-- Usage statistics: usage.js loads Google's script, and only after a yes. Until then the lines below
+         queue in memory. -->
+    <script defer src="usage.js"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
@@ -170,7 +173,8 @@
       // send_page_view: false — app.js sends a virtual page_view per screen (trackScreen).
       // Without this the automatic pageview double-counts the landing alongside the Setup
       // screen's own, inflating exactly the report the virtual pageviews exist to produce.
-      gtag('config', 'G-RBPL9H3D0Y', { send_page_view: false });
+      // The other two overrule the Analytics account, which would join visits to signed-in Google accounts.
+      gtag('config', 'G-RBPL9H3D0Y', { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
     </script>
 </head>
 <body>
@@ -365,10 +369,12 @@
               <summary>Where does my match data go?</summary>
               <p>On your own device, unless you choose to share it. Matches, history, saved teams,
                 rule presets, team colours and settings are stored in your own browser. SpikeSheet has
-                no server of its own, so clearing your browser data clears them. Google Analytics
-                counts how the app is used: that includes set scores, match length and settings, but
-                never team names or jersey numbers. A share link for a team or a rule preset carries
-                that one item inside the link itself, so it goes only where you send the link.</p>
+                no server of its own, so clearing your browser data clears them. An app on an iPhone home
+                screen keeps its own copy, which goes when you delete it there. If you say yes when the
+                app asks, Google Analytics counts how it is used: that includes set scores, match length
+                and settings, but never team names or jersey numbers. You can change your answer in
+                Settings. A share link for a team or a rule preset carries that one item inside the
+                link itself, so it goes only where you send the link.</p>
             </details>
             <details class="home-faq-item">
               <summary>Does this replace the official scoresheet?</summary>
@@ -451,6 +457,7 @@
           <p class="home-foot-links">
             <a href="https://github.com/watermenon09/VolleyballReferee">Source on GitHub</a>
             <button id="homeFeedbackLink" class="home-linkish">Send feedback</button>
+            <a href="privacy.html">Privacy policy</a>
           </p>
         </div>
       </section>
@@ -979,6 +986,11 @@
 
                     <label for="setKeepAwake">Keep screen awake during match</label>
                     <input type="checkbox" class="switch" id="setKeepAwake" data-setting="keepAwake">
+
+                    <label for="setUsage" class="hidden">Share usage statistics</label>
+                    <input type="checkbox" class="switch hidden" id="setUsage" data-usage>
+
+                    <a class="link-btn" href="privacy.html">Privacy policy</a>
                 </div>
             </div>
 
@@ -1028,7 +1040,7 @@
 
     <div id="appNotice" class="app-notice"><span id="appNoticeText"></span><button type="button" id="appNoticeUndo" class="app-notice-btn hidden">Undo</button><button type="button" id="appNoticeClose" class="app-notice-btn" aria-label="Dismiss">&times;</button></div>
     <div id="appLive" class="sr-only" role="status" aria-live="polite"></div>
-    <footer class="credits">v5.01 | Created by Menon Pranto</footer>
+    <footer class="credits">v5.02 | Created by Menon Pranto</footer>
 
     <script src="app.js"></script>
     <!-- For one load after the update this page runs with the previous app.js, which has no switch: stay original. -->

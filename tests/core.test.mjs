@@ -1648,3 +1648,78 @@ test('rule numbers shown to the referee match the FIVB 2025-2028 rulebook', () =
     assert.match(app.run("substitutionBlockReason(1, 1, '1')"), /FIVB 15\.6\.1\)/); // a starter's return
     assert.doesNotMatch(SOURCE, /15\.6\.3|19\.3\.2\.5/);
 });
+
+test('?start=setup opens match setup, only when no match is in progress', () => {
+    const landsOn = (search, store = {}) => {
+        const app = boot(store);
+        app.window.location.search = search;
+        app.run('init()');
+        return ['home', 'setup', 'scoreboard'].filter(id => shown(app, id));
+    };
+    assert.deepEqual(landsOn(''), ['home']);
+    for (const search of ['?start=setup', '?utm_source=x&start=setup', '?start=setup&ref=y']) assert.deepEqual(landsOn(search), ['setup'], search);
+    for (const search of ['?restart=setup', '?start=setupx', '?start=home']) assert.deepEqual(landsOn(search), ['home'], search);
+    assert.deepEqual(landsOn('?start=setup', startMatch({ rotation: false }).store), ['scoreboard']);
+});
+
+test('the Back button closes the open dialog, and only a dialog Escape may close', () => {
+    const app = boot();
+    const made = [];
+    app.window.CloseWatcher = class { constructor() { made.push(this); } destroy() { this.destroyed = true; } };
+    const modal = (change, id) => app.run(`on${change}({ id: '${id}', querySelector: () => null, contains: () => false })`);
+    for (const id of ['firstServeModal', 'setBreakModal', 'deciderSwitchModal']) { modal('ModalOpen', id); modal('ModalClose', id); }
+    assert.equal(made.length, 0);
+    for (const round of [1, 2]) {
+        modal('ModalOpen', 'subModal');
+        assert.equal(made.length, round);
+        app.run("document.getElementById('subModal')").classList.remove('hidden');
+        made.at(-1).onclose();
+        assert.ok(!shown(app, 'subModal'), 'Back closes it');
+        modal('ModalClose', 'subModal');
+        assert.ok(made.at(-1).destroyed);
+    }
+});
+
+test('dialogs open and close where there is no CloseWatcher', () => {
+    const app = boot();
+    assert.equal(app.window.CloseWatcher, undefined);
+    app.run("onModalOpen({ id: 'subModal', querySelector: () => null })");
+    app.run("onModalClose({ id: 'subModal', contains: () => false })");
+});
+
+test('Escape is cancelled when it closes a dialog, or the browser would close the one below it too', () => {
+    const app = boot();
+    let cancelled = 0;
+    app.window.document.querySelectorAll = () => [{ id: 'subModal' }];
+    app.window.press = { key: 'Escape', preventDefault() { cancelled++; } };
+    app.run('handleModalKeydown(press)');
+    assert.equal(cancelled, 1);
+});
+
+test('printing is counted before the page title takes the team names', () => {
+    const app = boot();
+    app.window.titles = [];
+    app.window.print = () => app.window.titles.push(app.window.document.title);
+    app.run(`_sheet = { startedAt: 0, teams: { A: { name: 'Alpha' }, B: { name: 'Bravo' } } };
+        document.title = 'SpikeSheet'; track = () => titles.push(document.title); printSheet()`);
+    assert.equal(app.window.titles[0], 'SpikeSheet');
+    assert.match(app.window.titles[1], /alpha-bravo$/);
+});
+
+test('a refused setup or lineup takes the person to the message', () => {
+    const app = boot();
+    const refused = (id, press) => {
+        const box = app.run(`document.getElementById('${id}')`);
+        let focused = 0;
+        box.focus = () => { focused++; };
+        app.run(press);
+        assert.ok(shown(app, id));
+        assert.equal(focused, 1);
+        return box.innerHTML;
+    };
+    app.run("document.getElementById('team1Name')").value = 'A<b>';
+    app.run("document.getElementById('team1Players')").value = '1, 2, 3, 4, 5, 6';
+    app.run("document.getElementById('team1Libero')").value = '99';
+    assert.match(refused('setupError', 'startMatch()'), /<li>A&lt;b&gt;: Libero #99 is not in the jersey numbers list<\/li>/);
+    assert.match(refused('rotationSetupError', 'confirmRotationSetup()'), /0\/6 filled/);
+});

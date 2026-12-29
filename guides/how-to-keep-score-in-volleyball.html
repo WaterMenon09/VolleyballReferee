@@ -7,7 +7,7 @@
 <title>How to Keep Score in Volleyball | SpikeSheet</title>
 <meta name="description" content="How volleyball scoring actually works: rally point scoring, sets to 25 won by two clear points, best-of-five format, the 15-point deciding set, and the side switch at 8.">
 <link rel="canonical" href="https://watermenon09.github.io/VolleyballReferee/guides/how-to-keep-score-in-volleyball.html">
-<link rel="icon" type="image/png" href="../icons/volleyball.png">
+<link rel="icon" type="image/png" href="../icons/app-192.png">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="SpikeSheet">
 <meta property="og:url" content="https://watermenon09.github.io/VolleyballReferee/guides/how-to-keep-score-in-volleyball.html">
@@ -87,22 +87,23 @@
         })();
       } catch (e) {}
     </script>
-<!-- Google tag. NOTE the automatic page_view is deliberately LEFT ON here. index.html sets
+<!-- Usage statistics: usage.js loads Google's script, and only after a yes. Until then the lines
+     below queue in memory. NOTE the automatic page_view is deliberately LEFT ON here. index.html sets
      send_page_view: false because app.js sends virtual pageviews for the SPA's five screens;
      app.js is not loaded on this page, so copying that flag would record zero pageviews. -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-RBPL9H3D0Y"></script>
+<script defer src="../usage.js"></script>
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
-  gtag('config', 'G-RBPL9H3D0Y');
+  gtag('config', 'G-RBPL9H3D0Y', { allow_google_signals: false, allow_ad_personalization_signals: false });
 </script>
 </head>
 <body>
 
 <header class="app-bar">
   <a class="app-brand" href="../" aria-label="SpikeSheet home">
-    <img src="../icons/volleyball.png" alt="" width="24" height="24" aria-hidden="true">
+    <img src="../icons/app-192.png" alt="" width="24" height="24" aria-hidden="true">
     <span>SpikeSheet</span>
   </a>
 </header>

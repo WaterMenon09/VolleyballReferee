@@ -1,4 +1,4 @@
-const VERSION = 'v5.0.1';
+const VERSION = 'v5.0.2';
 const CACHE = `vbref-${VERSION}`;
 // Add every new app-shell asset here or it will not be available offline.
 const APP_SHELL = [
@@ -7,8 +7,12 @@ const APP_SHELL = [
   './styles.css',
   './court.css',
   './app.js',
+  './usage.js',
+  './privacy.html', // Settings links to it
   './manifest.webmanifest',
-  './icons/volleyball.png',
+  './icons/app-192.png',
+  './icons/app-512.png',
+  './icons/app-full-512.png',
   // Precached, reversing this plan's original reasoning. §6.3 argued the homepage's images
   // need no APP_SHELL entry because "installed/offline users skip home" — that stopped being
   // true when the owner changed the rule (31-Aug-2026) to show the homepage whenever no match

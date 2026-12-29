@@ -27,6 +27,9 @@ jobs:
       - name: Syntax-check app.js
         run: node --check app.js
 
+      - name: Syntax-check usage.js
+        run: node --check usage.js
+
       - name: Syntax-check sw.js
         run: node --check sw.js
 
@@ -57,7 +60,7 @@ jobs:
 
       # Minify ONLY the deployed artifact. The repo deliberately has no build system --
       # `open index.html` must keep working from plain source, and no dependency may enter
-      # local dev -- so this rewrites app.js and both stylesheets in the runner's checkout and commits
+      # local dev -- so this rewrites app.js, usage.js and both stylesheets in the runner's checkout and commits
       # nothing. Source stays readable; only the bytes GitHub Pages serves are minified.
       # Measured on v4.26: app.js 196->94 KB, styles.css 124->70 KB (41.6 KB off gzipped).
       #
@@ -69,6 +72,7 @@ jobs:
       - name: Minify deployed assets
         run: |
           npx --yes esbuild@0.28.2 app.js     --minify --allow-overwrite --outfile=app.js
+          npx --yes esbuild@0.28.2 usage.js   --minify --allow-overwrite --outfile=usage.js
           npx --yes esbuild@0.28.2 styles.css --minify --allow-overwrite --outfile=styles.css
           npx --yes esbuild@0.28.2 court.css  --minify --allow-overwrite --outfile=court.css
 

@@ -37,7 +37,7 @@ python3 -m http.server 8000   # or: npx serve
 # then open http://app.localhost:8000 in Chrome
 ```
 
-Not `http://localhost:8000`: there the app removes its own service worker, so that old cached files never hide your edits. (On `app.localhost` the page does send real analytics.)
+Not `http://localhost:8000`: there the app removes its own service worker, so that old cached files never hide your edits. (On `app.localhost` the page does send real analytics if you answer yes there.)
 
 Recommended browsers for development: **Chrome** (DevTools device emulation) and **Safari** (iOS fidelity).
 
@@ -83,7 +83,7 @@ const APP_SHELL = [
   './styles.css',
   './app.js',
   './manifest.webmanifest',
-  './icons/volleyball.png',
+  './icons/app-192.png',
   './icons/swap.png',
   './icons/timer.png',
   './icons/undo.png',
