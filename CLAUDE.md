@@ -111,8 +111,8 @@ the SPA:
   Saira Semi Condensed for the original look and the match sheet), all in `APP_SHELL`
 - `usage.js` — asks before Google Analytics, on the app, the guides and `privacy.html` (see its section)
 - `privacy.html` — the privacy policy Google Play links to; linked from Settings and the homepage, and in `APP_SHELL`
-- `icons/` — the app icon (`app-192`/`app-512` rounded, `app-full-512` square to the edge for phones, which cut
-  their own shape; `volleyball.png` is a copy of `app-192`, kept only for pages cached before v5.02), `result-screen.webp` and `result-court.webp` (homepage, one for each look,
+- `icons/` — the app icon, drawn by the owner: the ball alone (`app-192`/`app-512`), and on black for Android, which cuts its own
+  shape (`app-full-512`; its ball fills the 79% Android shows). iPhones put black behind `app-512` themselves; `volleyball.png` is a copy of `app-512`, kept only for pages cached before v5.02), `result-screen.webp` and `result-court.webp` (homepage, one for each look,
   precached), `social-card.png` (unfurls only)
 - `guides/` — static rules pages (hub + one per topic) on `../styles.css`, **without** `app.js`, so
   their gtag keeps its automatic page_view — never copy `index.html`'s `send_page_view: false`

@@ -7,6 +7,12 @@ and this project uses [calendar-incremented semantic versioning](#versioning):
 each change merged to `main` increments the patch version by `0.01`.
 v5.0 is the one jump: the redesign.
 
+## v5.03 — 2026-12-31
+
+### Changed
+
+- **The original icon is back**, everywhere v5.02 had replaced it. It is the ball alone, with nothing behind it. Where a phone needs a background, that is black: a round Android icon shows only the ball, and other shapes get black corners.
+
 ## v5.02 — 2026-12-30
 
 Asks before it counts anything, and gets the site ready for an Android app on Google Play.
