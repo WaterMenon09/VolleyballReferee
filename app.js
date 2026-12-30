@@ -139,7 +139,7 @@ const TEAM_PLAYERS_MAX = 30;
 const SHARE_ENC_MAX = 2800;   // payload chars, checked before decoding
 const SHARE_BYTES_MAX = 2048; // decoded bytes, checked before JSON.parse
 
-const APP_VERSION = 'v5.02';
+const APP_VERSION = 'v5.03';
 
 // ── Changelog (homepage "What's New" modal) ────────────────────────────────
 // User-facing rewrite of CHANGELOG.md, not a copy of it — the file is developer-toned (internal
@@ -148,14 +148,20 @@ const APP_VERSION = 'v5.02';
 // offline, for text nobody but a developer would want to read anyway.
 const CHANGELOG_ENTRIES = [
     {
+        version: 'v5.03',
+        date: 'Dec 31, 2026',
+        changes: [
+            'The original SpikeSheet icon is back.'
+        ]
+    },
+    {
         version: 'v5.02',
         date: 'Dec 30, 2026',
         changes: [
             'SpikeSheet now asks before it counts how it is used. Until you say yes, nothing is sent, and you can change your answer in Settings.',
             'A new privacy page says in plain words what stays on your device and what does not.',
             'Fixed: when Start match finds a mistake in the setup, the page now takes you to the message. On a phone it was often out of sight.',
-            'On Android, the Back button closes what you opened, such as Settings or a substitution, instead of leaving the app.',
-            'SpikeSheet has a new icon. If you installed the app, it can take a while to change. On an iPhone, you may have to add it to the home screen again.'
+            'On Android, the Back button closes what you opened, such as Settings or a substitution, instead of leaving the app.'
         ]
     },
     {
